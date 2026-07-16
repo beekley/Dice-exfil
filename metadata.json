@@ -1,0 +1,6 @@
+{
+  "name": "Arcane Extraction",
+  "description": "An old-school retro MUD-style text-based roguelike extraction game where you explore dungeons using magical staves and dice.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
