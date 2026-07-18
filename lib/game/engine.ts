@@ -1,4 +1,4 @@
-import { GameState, DieType, Staff, Rarity } from './types';
+import { GameState, DieType, Equipment, Rarity, EquipmentSlot } from './types';
 import lootParams from './loot-table.json';
 
 export function rollDice(max: number): number {
@@ -7,15 +7,19 @@ export function rollDice(max: number): number {
 
 export const ITEM_WEIGHTS = {
   die: 0.1,
-  staff: 2.0
+  item: 2.0
 };
 export const MAX_WEIGHT = 10.0;
 
 export function getInventoryWeight(state: GameState): number {
-  let weight = state.inventoryDice.length * ITEM_WEIGHTS.die + state.inventoryStaves.length * ITEM_WEIGHTS.staff;
-  if (state.equippedStaff) {
-    weight += ITEM_WEIGHTS.staff;
-    weight += state.equippedStaff.slots.filter(s => s.slotted !== null).length * ITEM_WEIGHTS.die;
+  let weight = state.inventoryDice.length * ITEM_WEIGHTS.die + state.inventoryItems.length * ITEM_WEIGHTS.item;
+  if (state.equippedHands) {
+    weight += ITEM_WEIGHTS.item;
+    weight += state.equippedHands.slots.filter(s => s.slotted !== null).length * ITEM_WEIGHTS.die;
+  }
+  if (state.equippedBelt) {
+    weight += ITEM_WEIGHTS.item;
+    weight += state.equippedBelt.slots.filter(s => s.slotted !== null).length * ITEM_WEIGHTS.die;
   }
   return weight;
 }
@@ -43,8 +47,8 @@ export const enemiesByRoom = (roomNum: number) => {
 };
 
 export function enterRaid(state: GameState) {
-  if (!state.equippedStaff) {
-    addLog(state, 'You need to equip a staff first.');
+  if (!state.equippedHands && !state.equippedBelt) {
+    addLog(state, 'You need to equip an item first.');
     return;
   }
   
@@ -62,7 +66,7 @@ export function enterRaid(state: GameState) {
 }
 
 export function attackEnemy(state: GameState, attacks: {die: DieType, damage: number}[]) {
-  if (state.phase !== 'RAID_BATTLE' || !state.enemy || !state.equippedStaff) return;
+  if (state.phase !== 'RAID_BATTLE' || !state.enemy) return;
   
   state.playerDamageTaken = null;
   state.enemyDamageTaken = null;
@@ -95,9 +99,38 @@ export function attackEnemy(state: GameState, attacks: {die: DieType, damage: nu
   addLog(state, `The ${state.enemy.name} hits you for ${enemyDmg} damage!`);
 
   if (state.hp <= 0) {
-    addLog(state, `You have died! You lost your staff.`);
+    addLog(state, `You have died! You lost your items.`);
     state.phase = 'GAME_OVER';
   }
+}
+
+export function drinkPotion(state: GameState, healAmount: number, equipmentSource: 'hands' | 'belt') {
+  const item = equipmentSource === 'hands' ? state.equippedHands : state.equippedBelt;
+  if (!item || item.itemType !== 'potion' || !item.slots[0].slotted) {
+    addLog(state, `Your flask is empty.`);
+    return;
+  }
+  
+  // If in combat, enemy attacks first
+  if (state.phase === 'RAID_BATTLE' && state.enemy) {
+    const enemyDmg = Math.floor(Math.random() * (state.enemy.maxDamage - state.enemy.minDamage + 1)) + state.enemy.minDamage;
+    state.hp -= enemyDmg;
+    state.playerDamageTaken = enemyDmg;
+    addLog(state, `The ${state.enemy.name} hits you for ${enemyDmg} damage!`);
+
+    if (state.hp <= 0) {
+      addLog(state, `You have died!`);
+      state.phase = 'GAME_OVER';
+      return; // Can't heal if dead
+    }
+  }
+
+  const oldHp = state.hp;
+  state.hp = Math.min(state.maxHp, state.hp + healAmount);
+  item.slots[0].slotted = null; // consume die
+  
+  const healed = state.hp - oldHp;
+  addLog(state, `You drank the potion and healed for ${healed} HP!`);
 }
 
 export function generateLoot(state: GameState) {
@@ -106,7 +139,7 @@ export function generateLoot(state: GameState) {
   
   // Clear any old pending loot conceptually
   state.pendingLootDice = [];
-  state.pendingLootStaves = [];
+  state.pendingLootItems = [];
 
   // Loot some dice
   const type = dtypes[Math.floor(Math.random() * Math.min(dtypes.length, Math.ceil(state.roomNum / 2)))];
@@ -121,18 +154,19 @@ export function generateLoot(state: GameState) {
     }
   }
 
-  // Maybe loot a staff
+  // Maybe loot a item
   if (rand < (0.2 + state.roomNum * 0.05)) {
-    const rawStaves = lootParams.staves;
-    const staffTemplate = rawStaves[Math.floor(Math.random() * Math.min(rawStaves.length, Math.ceil(state.roomNum / 3) + 1))];
-    const newStaff: Staff = { 
-       id: 'staff_' + Date.now() + Math.floor(Math.random() * 1000),
-       name: staffTemplate.name,
-       slots: staffTemplate.slots.map(s => ({ type: s === null ? 'Any' : s, slotted: null })) as any,
-       rarity: staffTemplate.rarity as Rarity
+    const rawItems = lootParams.items;
+    const itemTemplate = rawItems[Math.floor(Math.random() * Math.min(rawItems.length, Math.ceil(state.roomNum / 3) + 1))];
+    const newEquipment: Equipment = { 
+       id: 'item_' + Date.now() + Math.floor(Math.random() * 1000),
+       itemType: itemTemplate.name.toLowerCase().includes('potion') || itemTemplate.name.toLowerCase().includes('flask') ? 'potion' : 'weapon',
+       name: itemTemplate.name,
+       slots: itemTemplate.slots.map(s => ({ type: s === null ? 'Any' : s, slotted: null })) as any,
+       rarity: itemTemplate.rarity as Rarity
     };
-    state.pendingLootStaves.push(newStaff);
-    addLog(state, `Loot dropped: [${newStaff.rarity}] ${newStaff.name}`);
+    state.pendingLootItems.push(newEquipment);
+    addLog(state, `Loot dropped: [${newEquipment.rarity}] ${newEquipment.name}`);
   }
 }
 
@@ -140,38 +174,44 @@ export function slotDie(
   state: GameState, 
   dieIndex: number, 
   slotIndex: number, 
-  source: 'pending' | 'inventory' | 'stash' | 'staff_slot',
-  targetStaffSource: 'equipped' | 'inventory' | 'stash' | 'pending' = 'equipped',
-  targetStaffIndex: number = 0,
-  sourceStaffSource?: 'equipped' | 'inventory' | 'stash' | 'pending',
-  sourceStaffIndex?: number
+  source: 'pending' | 'inventory' | 'stash' | 'item_slot',
+  targetEquipmentSource: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending' = 'hands',
+  targetEquipmentIndex: number = 0,
+  sourceEquipmentSource?: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending',
+  sourceEquipmentIndex?: number
 ) {
-  let targetStaff: Staff | null = null;
-  if (targetStaffSource === 'equipped') {
-    targetStaff = state.equippedStaff;
-  } else if (targetStaffSource === 'inventory') {
-    targetStaff = state.inventoryStaves[targetStaffIndex];
-  } else if (targetStaffSource === 'stash') {
-    targetStaff = state.stashStaves[targetStaffIndex];
-  } else if (targetStaffSource === 'pending') {
-    targetStaff = state.pendingLootStaves[targetStaffIndex];
+  let targetSlot: EquipmentSlot | null = null;
+  let targetEquipmentName = '';
+  let targetEquipment: Equipment | null = null;
+  if (targetEquipmentSource === 'hands') {
+    targetEquipment = state.equippedHands;
+  } else if (targetEquipmentSource === 'belt') {
+    targetEquipment = state.equippedBelt;
+  } else if (targetEquipmentSource === 'inventory') {
+    targetEquipment = state.inventoryItems[targetEquipmentIndex];
+  } else if (targetEquipmentSource === 'stash') {
+    targetEquipment = state.stashItems[targetEquipmentIndex];
+  } else if (targetEquipmentSource === 'pending') {
+    targetEquipment = state.pendingLootItems[targetEquipmentIndex];
   }
+  if (!targetEquipment) return;
+  targetSlot = targetEquipment.slots[slotIndex];
+  targetEquipmentName = targetEquipment.name;
   
-  if (!targetStaff) return;
-  
-  if (source === 'staff_slot') {
-    let sourceStaff: Staff | null = null;
-    if (sourceStaffSource === 'equipped') sourceStaff = state.equippedStaff;
-    else if (sourceStaffSource === 'inventory') sourceStaff = state.inventoryStaves[sourceStaffIndex!];
-    else if (sourceStaffSource === 'stash') sourceStaff = state.stashStaves[sourceStaffIndex!];
-    else if (sourceStaffSource === 'pending') sourceStaff = state.pendingLootStaves[sourceStaffIndex!];
+  if (source === 'item_slot') {
+    let sourceSlot: EquipmentSlot | null = null;
+    let sourceEquipment: Equipment | null = null;
+    if (sourceEquipmentSource === 'hands') sourceEquipment = state.equippedHands;
+    else if (sourceEquipmentSource === 'belt') sourceEquipment = state.equippedBelt;
+    else if (sourceEquipmentSource === 'inventory') sourceEquipment = state.inventoryItems[sourceEquipmentIndex!];
+    else if (sourceEquipmentSource === 'stash') sourceEquipment = state.stashItems[sourceEquipmentIndex!];
+    else if (sourceEquipmentSource === 'pending') sourceEquipment = state.pendingLootItems[sourceEquipmentIndex!];
     
-    if (!sourceStaff) return;
+    if (!sourceEquipment) return;
+    if (sourceEquipmentSource === targetEquipmentSource && dieIndex === slotIndex && sourceEquipmentIndex === targetEquipmentIndex) return;
     
-    if (sourceStaff === targetStaff && dieIndex === slotIndex) return;
+    sourceSlot = sourceEquipment.slots[dieIndex];
     
-    const sourceSlot = sourceStaff.slots[dieIndex];
-    const targetSlot = targetStaff.slots[slotIndex];
     if (!sourceSlot || !sourceSlot.slotted) return;
     
     const die = sourceSlot.slotted;
@@ -183,8 +223,8 @@ export function slotDie(
     const targetSlotted = targetSlot.slotted;
     
     // Check weight if moving across boundaries
-    const isTargetLocal = targetStaffSource === 'equipped' || targetStaffSource === 'inventory';
-    const isSourceLocal = sourceStaffSource === 'equipped' || sourceStaffSource === 'inventory';
+    const isTargetLocal = targetEquipmentSource === 'hands' || targetEquipmentSource === 'belt' || targetEquipmentSource === 'inventory';
+    const isSourceLocal = sourceEquipmentSource === 'hands' || sourceEquipmentSource === 'belt' || sourceEquipmentSource === 'inventory';
     
     let weightIncrease = 0;
     if (isTargetLocal && !isSourceLocal && !targetSlotted) {
@@ -205,8 +245,9 @@ export function slotDie(
       }
     }
     
-    sourceSlot.slotted = targetSlotted;
-    targetSlot.slotted = die;
+    sourceEquipment.slots[dieIndex].slotted = targetSlotted;
+    targetEquipment.slots[slotIndex].slotted = die;
+    
     addLog(state, `Swapped dice.`);
     return;
   }
@@ -214,36 +255,35 @@ export function slotDie(
   const arr = source === 'pending' ? state.pendingLootDice : source === 'stash' ? state.stashDice : state.inventoryDice;
   
   if (dieIndex < 0 || dieIndex >= arr.length) return;
-  if (slotIndex < 0 || slotIndex >= targetStaff.slots.length) return;
   
   const die = arr[dieIndex];
-  const slot = targetStaff.slots[slotIndex];
   
-  // Weights only matter if the targetStaff is equipped or inventory, and source is pending or stash.
-  // Actually, weight is overall inventory + equipped. Stash is separate.
-  // This gets complex, we can simplify: if moving from stash/pending to inventory/equipped, check weight.
-  const isTargetLocal = targetStaffSource === 'equipped' || targetStaffSource === 'inventory';
+  const isTargetLocal = targetEquipmentSource === 'hands' || targetEquipmentSource === 'belt' || targetEquipmentSource === 'inventory';
   const isSourceExternal = source === 'pending' || source === 'stash';
   
-  if (isTargetLocal && isSourceExternal && !slot.slotted && getInventoryWeight(state) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
+  if (isTargetLocal && isSourceExternal && !targetSlot.slotted && getInventoryWeight(state) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
      addLog(state, 'Cannot slot, inventory is too heavy!');
      return;
   }
   
-  // Conversely, if moving from inventory to stash/pending, we don't care about weight.
-  if (slot.type !== 'Any' && slot.type !== die && !(slot.type === 'd6' && die === 'd6+1')) {
-    addLog(state, `Cannot slot a ${die} into a ${slot.type} slot.`);
+  if (targetSlot.type !== 'Any' && targetSlot.type !== die && !(targetSlot.type === 'd6' && die === 'd6+1')) {
+    addLog(state, `Cannot slot a ${die} into a ${targetSlot.type} slot.`);
     return;
   }
   
-  const oldSlotted = slot.slotted;
-  slot.slotted = die;
+  const oldSlotted = targetSlot.slotted;
   if (oldSlotted) {
     arr[dieIndex] = oldSlotted;
-    addLog(state, `Swapped ${die} with ${oldSlotted}.`);
   } else {
     arr.splice(dieIndex, 1);
-    addLog(state, `You slotted a ${die} into your ${targetStaff.name}.`);
+  }
+  
+  targetEquipment.slots[slotIndex].slotted = die;
+  
+  if (oldSlotted) {
+    addLog(state, `Swapped ${die} with ${oldSlotted}.`);
+  } else {
+    addLog(state, `You slotted a ${die} into your ${targetEquipmentName}.`);
   }
 }
 
@@ -260,16 +300,16 @@ export function takeDie(state: GameState, dieIndex: number) {
   }
 }
 
-export function takeStaves(state: GameState) {
+export function takeItems(state: GameState) {
   if (state.phase !== 'RAID_ROOM_END') return;
   
-  for (let i = state.pendingLootStaves.length - 1; i >= 0; i--) {
-     if (getInventoryWeight(state) + ITEM_WEIGHTS.staff > MAX_WEIGHT) {
+  for (let i = state.pendingLootItems.length - 1; i >= 0; i--) {
+     if (getInventoryWeight(state) + ITEM_WEIGHTS.item > MAX_WEIGHT) {
         addLog(state, 'Inventory is too heavy!');
         break;
      }
-     const st = state.pendingLootStaves.splice(i, 1)[0];
-     state.inventoryStaves.push(st);
+     const st = state.pendingLootItems.splice(i, 1)[0];
+     state.inventoryItems.push(st);
      addLog(state, `You picked up ${st.name}.`);
   }
 }
@@ -277,13 +317,13 @@ export function takeStaves(state: GameState) {
 export function takeAllLoot(state: GameState) {
   if (state.phase !== 'RAID_ROOM_END') return;
   
-  for (let i = state.pendingLootStaves.length - 1; i >= 0; i--) {
-     if (getInventoryWeight(state) + ITEM_WEIGHTS.staff > MAX_WEIGHT) {
+  for (let i = state.pendingLootItems.length - 1; i >= 0; i--) {
+     if (getInventoryWeight(state) + ITEM_WEIGHTS.item > MAX_WEIGHT) {
         addLog(state, 'Inventory is too heavy!');
         break;
      }
-     const st = state.pendingLootStaves.splice(i, 1)[0];
-     state.inventoryStaves.push(st);
+     const st = state.pendingLootItems.splice(i, 1)[0];
+     state.inventoryItems.push(st);
      addLog(state, `You picked up ${st.name}.`);
   }
   
@@ -300,22 +340,22 @@ export function takeAllLoot(state: GameState) {
 
 export function moveAllToStash(state: GameState) {
   if (state.phase !== 'STASH') return;
-  for (const st of state.inventoryStaves) {
-     state.stashStaves.push(st);
+  for (const st of state.inventoryItems) {
+     state.stashItems.push(st);
   }
-  state.inventoryStaves = [];
+  state.inventoryItems = [];
   for (const die of state.inventoryDice) {
      state.stashDice.push(die);
   }
   state.inventoryDice = [];
 }
 
-export function takeStashItem(state: GameState, itemIndex: number, type: 'staff' | 'die') {
+export function takeStashItem(state: GameState, itemIndex: number, type: 'item' | 'die') {
   if (state.phase !== 'STASH') return;
-  if (type === 'staff') {
-     if (getInventoryWeight(state) + ITEM_WEIGHTS.staff > MAX_WEIGHT) return;
-     if (itemIndex >= 0 && itemIndex < state.stashStaves.length) {
-       state.inventoryStaves.push(state.stashStaves.splice(itemIndex, 1)[0]);
+  if (type === 'item') {
+     if (getInventoryWeight(state) + ITEM_WEIGHTS.item > MAX_WEIGHT) return;
+     if (itemIndex >= 0 && itemIndex < state.stashItems.length) {
+       state.inventoryItems.push(state.stashItems.splice(itemIndex, 1)[0]);
      }
   } else {
      if (getInventoryWeight(state) + ITEM_WEIGHTS.die > MAX_WEIGHT) return;
@@ -325,12 +365,12 @@ export function takeStashItem(state: GameState, itemIndex: number, type: 'staff'
   }
 }
 
-export function takeLootItem(state: GameState, itemIndex: number, type: 'staff' | 'die') {
+export function takeLootItem(state: GameState, itemIndex: number, type: 'item' | 'die') {
   if (state.phase !== 'RAID_ROOM_END') return;
-  if (type === 'staff') {
-     if (getInventoryWeight(state) + ITEM_WEIGHTS.staff > MAX_WEIGHT) return;
-     if (itemIndex >= 0 && itemIndex < state.pendingLootStaves.length) {
-       state.inventoryStaves.push(state.pendingLootStaves.splice(itemIndex, 1)[0]);
+  if (type === 'item') {
+     if (getInventoryWeight(state) + ITEM_WEIGHTS.item > MAX_WEIGHT) return;
+     if (itemIndex >= 0 && itemIndex < state.pendingLootItems.length) {
+       state.inventoryItems.push(state.pendingLootItems.splice(itemIndex, 1)[0]);
      }
   } else {
      if (getInventoryWeight(state) + ITEM_WEIGHTS.die > MAX_WEIGHT) return;
@@ -351,7 +391,7 @@ export function extract(state: GameState) {
     addLog(state, `The ${state.enemy.name} hit you for ${enemyDmg} damage!`);
     
     if (state.hp <= 0) {
-      addLog(state, `You have died! You lost your staff.`);
+      addLog(state, `You have died! You lost your item.`);
       state.phase = 'GAME_OVER';
       return;
     }
@@ -361,23 +401,23 @@ export function extract(state: GameState) {
   
   state.lastExtraction = {
     enemies: [...state.enemiesDefeated],
-    staves: [...state.inventoryStaves]
+    items: [...state.inventoryItems]
   };
   
-  // Keep equipped staff on player
-  // if (state.equippedStaff) {
-  //   state.stashStaves.push(state.equippedStaff);
-  //   state.equippedStaff = null;
+  // Keep equipped item on player
+  // if (state.equippedHands) {
+  //   state.stashItems.push(state.equippedHands);
+  //   state.equippedHands = null;
   // }
   
-  // Save all found staves to stash
-  for (const staff of state.inventoryStaves) {
-    state.stashStaves.push(staff);
+  // Save all found items to stash
+  for (const item of state.inventoryItems) {
+    state.stashItems.push(item);
   }
   for (const die of state.inventoryDice) {
     state.stashDice.push(die);
   }
-  state.inventoryStaves = [];
+  state.inventoryItems = [];
   state.inventoryDice = [];
   
   state.phase = 'EXTRACTED';
@@ -401,10 +441,11 @@ export function nextRoom(state: GameState) {
 
 export function acknowledgeDeath(state: GameState) {
   if (state.phase !== 'GAME_OVER') return;
+
   
-  // Lose equipped staff and raid loot
-  state.equippedStaff = null;
-  state.inventoryStaves = [];
+  // Lose equipped item and raid loot
+  state.equippedHands = null;
+  state.inventoryItems = [];
   state.inventoryDice = [];
   state.hp = state.maxHp;
   state.playerDamageTaken = null;
@@ -412,6 +453,7 @@ export function acknowledgeDeath(state: GameState) {
   
   addLog(state, 'You wake up in your Stash, bruised and empty-handed.');
   state.phase = 'STASH';
+  ensureNoviceEquipment(state);
 }
 
 export function acknowledgeExtract(state: GameState) {
@@ -422,4 +464,28 @@ export function acknowledgeExtract(state: GameState) {
   state.enemyDamageTaken = null;
   addLog(state, 'You are back in your Stash.');
   state.phase = 'STASH';
+  ensureNoviceEquipment(state);
+}
+
+
+function ensureNoviceEquipment(state: GameState) {
+  const allItems = [
+    state.equippedHands,
+    state.equippedBelt,
+    ...state.stashItems,
+    ...state.inventoryItems,
+  ].filter(i => i !== null) as Equipment[];
+
+  const hasStaff = allItems.some(i => i.itemType !== 'potion' && !i.name.toLowerCase().includes('potion') && !i.name.toLowerCase().includes('flask'));
+
+  if (!hasStaff) {
+    state.stashItems.push({
+      id: 'novice_staff_' + Date.now(),
+      itemType: 'weapon',
+      name: 'Novice Staff',
+      slots: [{ type: 'd6', slotted: 'd6' }],
+      rarity: 'Common'
+    });
+    addLog(state, 'A Novice Staff with a slotted d6 has been added to your stash.');
+  }
 }

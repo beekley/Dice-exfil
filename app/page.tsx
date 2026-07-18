@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { INITIAL_STATE, GameState, DieType, Staff } from '@/lib/game/types';
-import { equipStaff, unequipStaff } from '@/lib/game/stash';
-import { enterRaid, attackEnemy, extract, nextRoom, acknowledgeDeath, acknowledgeExtract, takeStaves, slotDie, takeDie, takeAllLoot, moveAllToStash, takeStashItem, takeLootItem, getInventoryWeight, MAX_WEIGHT, DICE_MAX, ITEM_WEIGHTS } from '@/lib/game/engine';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { INITIAL_STATE, GameState, DieType, Equipment } from '@/lib/game/types';
+import { enterRaid, attackEnemy, extract, nextRoom, acknowledgeDeath, acknowledgeExtract, takeItems, slotDie, takeDie, takeAllLoot, moveAllToStash, takeStashItem, takeLootItem, getInventoryWeight, MAX_WEIGHT, DICE_MAX, ITEM_WEIGHTS, drinkPotion } from '@/lib/game/engine';
 
 const getRarityColor = (rarity: string) => {
   switch (rarity) {
@@ -177,31 +176,50 @@ type ActiveDie = {
   tapped: boolean;
 };
 
-function StaffCard({
-  staff,
+type SelectedItem = {
+  type: 'item' | 'die';
+  source: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending' | 'item_slot';
+  index: number;
+  itemSource?: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending';
+  itemIndex?: number;
+};
+
+function EquipmentCard({
+  item,
   source,
   index,
   isEquipped,
   doAction,
-  onDoubleClick
+  onDoubleClick,
+  selectedItem,
+  setSelectedItem
 }: {
-  staff: Staff;
-  source: 'equipped' | 'inventory' | 'stash' | 'pending';
+  item: Equipment;
+  source: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending';
   index: number;
   isEquipped: boolean;
   doAction: (actionFn: (s: GameState) => void) => void;
   onDoubleClick?: () => void;
+  selectedItem: SelectedItem | null;
+  setSelectedItem: (item: SelectedItem | null) => void;
 }) {
+  const isSelected = selectedItem?.type === 'item' && selectedItem.source === source && selectedItem.index === index;
   return (
     <div
       draggable
-      onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'staff', source, index }))}
+      onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'item', source, index }))}
       onDoubleClick={onDoubleClick}
-      style={{ padding: '8px', border: '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', cursor: 'grab', fontSize: '0.75rem', display: 'inline-block', minWidth: '150px' }}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!selectedItem || selectedItem.type !== 'die') {
+          setSelectedItem(isSelected ? null : { type: 'item', source, index });
+        }
+      }}
+      style={{ padding: '8px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block', minWidth: '150px' }}
     >
-      <div style={{ color: getRarityColor(staff.rarity), marginBottom: '8px' }}>{staff.name}</div>
+      <div style={{ color: getRarityColor(item.rarity), marginBottom: '8px' }}>{item.name}</div>
       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-        {staff.slots.map((slot, i) => (
+        {item.slots.map((slot, i) => (
            <div 
              key={i} 
              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
@@ -213,19 +231,29 @@ function StaffCard({
                try {
                  const data = JSON.parse(dataStr);
                  if (data.type === 'die') {
-                   doAction(s => slotDie(s, data.index, i, data.source, source, index, data.staffSource, data.staffIndex));
+                   doAction(s => slotDie(s, data.index, i, data.source as any, source, index, data.itemSource as any, data.itemIndex));
                  }
                } catch (err) {}
              }}
-             style={{ padding: '4px 8px', border: '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', fontSize: '0.75rem' }}>
+             onClick={(e) => {
+               e.stopPropagation();
+               if (selectedItem && selectedItem.type === 'die') {
+                 doAction(s => slotDie(s, selectedItem.index, i, selectedItem.source as any, source, index, selectedItem.itemSource as any, selectedItem.itemIndex));
+                 setSelectedItem(null);
+               } else if (slot.slotted) {
+                 const isDieSelected = selectedItem?.type === 'die' && selectedItem.source === 'item_slot' && selectedItem.index === i && selectedItem.itemSource === source && selectedItem.itemIndex === index;
+                 setSelectedItem(isDieSelected ? null : { type: 'die', source: 'item_slot', index: i, itemSource: source, itemIndex: index });
+               }
+             }}
+             style={{ padding: '4px 8px', border: (selectedItem?.type === 'die' && selectedItem.source === 'item_slot' && selectedItem.index === i && selectedItem.itemSource === source && selectedItem.itemIndex === index) ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.05)', fontSize: '0.75rem', cursor: 'pointer' }}>
              {slot.type === 'Any' ? 'Any' : slot.type}: {slot.slotted ? (
                 <span 
                   draggable={true}
                   onDragStart={(e) => {
                     e.stopPropagation();
-                    e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'staff_slot', index: i, staffSource: source, staffIndex: index }));
+                    e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'item_slot', index: i, itemSource: source, itemIndex: index }));
                   }}
-                  style={{ color: '#ffd700', fontWeight: 'bold', cursor: 'grab' }}
+                  style={{ color: '#ffd700', fontWeight: 'bold' }}
                 >
                   {slot.slotted}
                 </span>
@@ -240,7 +268,9 @@ function StaffCard({
 export default function GamePage() {
   const [state, setState] = useState<GameState>(INITIAL_STATE);
   const [activeDice, setActiveDice] = useState<ActiveDie[]>([]);
+  const [activeDiceAction, setActiveDiceAction] = useState<'attack'|'heal_hands'|'heal_belt'>('attack');
   const [tapsThisAttack, setTapsThisAttack] = useState(0);
+  const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
 
   const processedDiceRef = useRef<number | null>(null);
 
@@ -266,12 +296,18 @@ export default function GamePage() {
       processedDiceRef.current = batchId;
       setState(prevState => {
         const nextState = JSON.parse(JSON.stringify(prevState));
-        const attacks = activeDice.map(d => ({die: d.type, damage: d.result}));
-        attackEnemy(nextState, attacks);
+        if (activeDiceAction === 'attack') {
+          const attacks = activeDice.map(d => ({die: d.type, damage: d.result}));
+          attackEnemy(nextState, attacks);
+        } else if (activeDiceAction === 'heal_hands' || activeDiceAction === 'heal_belt') {
+          const healAmount = activeDice.reduce((acc, d) => acc + d.result, 0);
+          const source = activeDiceAction === 'heal_hands' ? 'hands' : 'belt';
+          drinkPotion(nextState, healAmount, source);
+        }
         return nextState;
       });
     }
-  }, [activeDice]);
+  }, [activeDice, activeDiceAction]);
 
   const doAction = (actionFn: (s: GameState) => void) => {
     if (activeDice.length > 0 && activeDice.some(d => !d.landed)) return;
@@ -294,15 +330,16 @@ export default function GamePage() {
     }
   };
 
-  const handleAttack = () => {
+  const handleAttack = useCallback(() => {
     if (activeDice.length > 0 && activeDice.some(d => !d.landed)) return;
     if (activeDice.length > 0 && activeDice.some(d => d.fading)) return;
 
     const startAttack = () => {
-      const staff = state.equippedStaff;
-      if (!staff) return;
+      setActiveDiceAction('attack');
+      const item = state.equippedHands;
+      if (!item) return;
 
-      const diceToRoll = staff.slots.map(s => s.slotted).filter(d => d !== null) as DieType[];
+      const diceToRoll = item.slots.map(s => s.slotted).filter(d => d !== null) as DieType[];
       if (diceToRoll.length === 0) return;
 
       const newDice: ActiveDie[] = [];
@@ -318,7 +355,6 @@ export default function GamePage() {
           tapped: false
         });
       }
-
       setTapsThisAttack(0);
       setActiveDice(newDice);
     };
@@ -330,6 +366,57 @@ export default function GamePage() {
       }, 300);
     } else {
       startAttack();
+    }
+  }, [activeDice, state.equippedHands]);
+
+  const getPotionInfo = (s: GameState, preferredSource?: 'hands' | 'belt') => {
+    if (preferredSource === 'hands' && s.equippedHands?.itemType === 'potion' && s.equippedHands.slots[0].slotted) {
+      return { source: 'hands' as const, die: s.equippedHands.slots[0].slotted };
+    }
+    if (preferredSource === 'belt' && s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots[0].slotted) {
+      return { source: 'belt' as const, die: s.equippedBelt.slots[0].slotted };
+    }
+    // Fallback if no preferred source provided
+    if (s.equippedHands?.itemType === 'potion' && s.equippedHands.slots[0].slotted) {
+      return { source: 'hands' as const, die: s.equippedHands.slots[0].slotted };
+    }
+    if (s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots[0].slotted) {
+      return { source: 'belt' as const, die: s.equippedBelt.slots[0].slotted };
+    }
+    return null;
+  };
+
+  const handleDrinkPotion = (source: 'hands' | 'belt') => {
+    if (activeDice.length > 0 && activeDice.some(d => !d.landed)) return;
+    if (activeDice.length > 0 && activeDice.some(d => d.fading)) return;
+
+    const startDrink = () => {
+      const potion = getPotionInfo(state, source);
+      if (!potion) return;
+      const die = potion.die;
+
+      setActiveDiceAction(source === 'hands' ? 'heal_hands' : 'heal_belt');
+      const healAmt = Math.floor(Math.random() * DICE_MAX[die]) + 1 + (die === 'd6+1' ? 1 : 0);
+      const newDice: ActiveDie[] = [{
+        id: Date.now() + Math.floor(Math.random() * 1000),
+        type: die,
+        result: healAmt,
+        landed: false,
+        fading: false,
+        tapped: false
+      }];
+
+      setTapsThisAttack(0);
+      setActiveDice(newDice);
+    };
+
+    if (activeDice.length > 0) {
+      setActiveDice(prev => prev.map(d => ({ ...d, fading: true })));
+      setTimeout(() => {
+        startDrink();
+      }, 300);
+    } else {
+      startDrink();
     }
   };
 
@@ -363,21 +450,33 @@ export default function GamePage() {
     const s = state;
     const opts: { key: string, label: string, action: () => void }[] = [];
     
+    const potion = getPotionInfo(s);
+
     if (s.phase === 'STASH' || s.phase === 'EXTRACTED') {
       if (s.phase === 'EXTRACTED') {
          opts.push({ key: 'C', label: 'Continue to Stash', action: () => doAction(st => acknowledgeExtract(st)) });
          return opts;
       }
       
-      if (s.equippedStaff) {
+      if (potion && s.hp < s.maxHp) {
+        opts.push({ key: 'H', label: 'Drink Potion', action: () => handleDrinkPotion(potion.source) });
+      }
+
+      if (s.equippedHands || s.equippedBelt) {
          opts.push({ key: 'R', label: 'Enter Raid', action: () => doAction(st => enterRaid(st)) });
       }
     } else if (s.phase === 'RAID_BATTLE') {
-       if (s.equippedStaff && s.equippedStaff.slots.some(d => d.slotted !== null)) {
+       if (s.equippedHands && s.equippedHands.slots.some(d => d.slotted !== null)) {
          opts.push({ key: 'A', label: 'Attack', action: () => handleAttack() });
+       }
+       if (potion && s.hp < s.maxHp) {
+         opts.push({ key: 'H', label: 'Drink Potion', action: () => handleDrinkPotion(potion.source) });
        }
        opts.push({ key: 'X', label: 'Extract', action: () => doAction(st => extract(st)) });
     } else if (s.phase === 'RAID_ROOM_END') {
+       if (potion && s.hp < s.maxHp) {
+         opts.push({ key: 'H', label: 'Drink Potion', action: () => handleDrinkPotion(potion.source) });
+       }
        opts.push({ key: 'N', label: 'Next Room', action: () => doAction(st => nextRoom(st)) });
        opts.push({ key: 'X', label: 'Extract', action: () => doAction(st => extract(st)) });
     } else if (s.phase === 'GAME_OVER') {
@@ -453,9 +552,11 @@ export default function GamePage() {
           </div>
           
           <div style={{ fontSize: '0.85rem' }}>
-            <div style={{ color: '#aaa', marginBottom: '2px', textTransform: 'uppercase', fontSize: '0.75rem' }}>Equipment</div>
+            
+            {/* Equipment: Hands */}
+            <div style={{ color: '#aaa', marginBottom: '2px', textTransform: 'uppercase', fontSize: '0.75rem' }}>Equipment: Hands</div>
             <div 
-              style={{ minHeight: '60px', border: '1px dashed #444', padding: '8px', borderRadius: '4px', marginBottom: '16px' }}
+              style={{ minHeight: '60px', border: '1px dashed #444', padding: '8px', borderRadius: '4px', marginBottom: '16px', cursor: (selectedItem && selectedItem.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED')) ? 'pointer' : 'default' }}
               onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -463,43 +564,141 @@ export default function GamePage() {
                 if (!dataStr) return;
                 try {
                   const data = JSON.parse(dataStr);
-                  if (data.type === 'staff' && (state.phase === 'STASH' || state.phase === 'EXTRACTED')) {
+                  if (data.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED')) {
                     doAction(s => {
-                       const sourceArr = data.source === 'stash' ? s.stashStaves : data.source === 'inventory' ? s.inventoryStaves : data.source === 'pending' ? s.pendingLootStaves : null;
+                       const sourceArr = data.source === 'stash' ? s.stashItems : data.source === 'inventory' ? s.inventoryItems : data.source === 'pending' ? s.pendingLootItems : null;
                        if (!sourceArr) return;
                        
                        const st = sourceArr[data.index];
                        const currentWeight = getInventoryWeight(s);
-                       const oldStaffWeight = s.equippedStaff ? ITEM_WEIGHTS.staff + s.equippedStaff.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die : 0;
-                       const newStaffWeight = ITEM_WEIGHTS.staff + st.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die;
+                       const oldEquipmentWeight = s.equippedHands ? ITEM_WEIGHTS.item + s.equippedHands.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die : 0;
+                       const newEquipmentWeight = ITEM_WEIGHTS.item + st.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die;
                        
-                       if (currentWeight - oldStaffWeight + newStaffWeight > MAX_WEIGHT) {
-                         s.logs.push('Cannot equip this staff, it is too heavy!');
+                       if (currentWeight - oldEquipmentWeight + newEquipmentWeight > MAX_WEIGHT) {
+                         s.logs.push('Cannot equip this item, it is too heavy!');
                          return;
                        }
                        
-                       if (s.equippedStaff) {
-                         sourceArr.push(s.equippedStaff);
+                       if (s.equippedHands) {
+                         sourceArr.push(s.equippedHands);
                        }
-                       s.equippedStaff = st;
+                       s.equippedHands = st;
                        sourceArr.splice(data.index, 1);
-                       s.logs.push(`Equipped ${st.name}.`);
+                       s.logs.push(`Equipped ${st.name} in hands.`);
                     });
                   }
                 } catch(err) {}
               }}
+              onClick={() => {
+                if (selectedItem && selectedItem.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED') && selectedItem.source !== 'hands' && selectedItem.source !== 'belt') {
+                  doAction(s => {
+                     const sourceArr = selectedItem.source === 'stash' ? s.stashItems : selectedItem.source === 'inventory' ? s.inventoryItems : selectedItem.source === 'pending' ? s.pendingLootItems : null;
+                     if (!sourceArr) return;
+                     
+                     const st = sourceArr[selectedItem.index];
+                     const currentWeight = getInventoryWeight(s);
+                     const oldEquipmentWeight = s.equippedHands ? ITEM_WEIGHTS.item + s.equippedHands.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die : 0;
+                     const newEquipmentWeight = ITEM_WEIGHTS.item + st.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die;
+                     
+                     if (currentWeight - oldEquipmentWeight + newEquipmentWeight > MAX_WEIGHT) {
+                       s.logs.push('Cannot equip this item, it is too heavy!');
+                       return;
+                     }
+                     
+                     if (s.equippedHands) {
+                       sourceArr.push(s.equippedHands);
+                     }
+                     s.equippedHands = st;
+                     sourceArr.splice(selectedItem.index, 1);
+                     s.logs.push(`Equipped ${st.name} in hands.`);
+                  });
+                  setSelectedItem(null);
+                }
+              }}
             >
-              {state.equippedStaff ? (
+              {state.equippedHands ? (
                 <div style={{ marginBottom: '8px' }}>
-                  <StaffCard staff={state.equippedStaff} source="equipped" index={0} isEquipped={true} doAction={doAction} />
+                  <EquipmentCard item={state.equippedHands} source="hands" index={0} isEquipped={true} doAction={doAction} selectedItem={selectedItem} setSelectedItem={setSelectedItem} />
                 </div>
               ) : (
-                <div style={{ color: '#555', textAlign: 'center', marginTop: '16px' }}>No weapon equipped</div>
+                <div style={{ color: '#555', textAlign: 'center', marginTop: '16px' }}>Nothing equipped</div>
+              )}
+            </div>
+
+            {/* Equipment: Belt */}
+            <div style={{ color: '#aaa', marginBottom: '2px', textTransform: 'uppercase', fontSize: '0.75rem' }}>Equipment: Belt</div>
+            <div 
+              style={{ minHeight: '60px', border: '1px dashed #444', padding: '8px', borderRadius: '4px', marginBottom: '16px', cursor: (selectedItem && selectedItem.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED')) ? 'pointer' : 'default' }}
+              onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const dataStr = e.dataTransfer.getData('application/json');
+                if (!dataStr) return;
+                try {
+                  const data = JSON.parse(dataStr);
+                  if (data.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED')) {
+                    doAction(s => {
+                       const sourceArr = data.source === 'stash' ? s.stashItems : data.source === 'inventory' ? s.inventoryItems : data.source === 'pending' ? s.pendingLootItems : null;
+                       if (!sourceArr) return;
+                       
+                       const st = sourceArr[data.index];
+                       const currentWeight = getInventoryWeight(s);
+                       const oldEquipmentWeight = s.equippedBelt ? ITEM_WEIGHTS.item + s.equippedBelt.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die : 0;
+                       const newEquipmentWeight = ITEM_WEIGHTS.item + st.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die;
+                       
+                       if (currentWeight - oldEquipmentWeight + newEquipmentWeight > MAX_WEIGHT) {
+                         s.logs.push('Cannot equip this item, it is too heavy!');
+                         return;
+                       }
+                       
+                       if (s.equippedBelt) {
+                         sourceArr.push(s.equippedBelt);
+                       }
+                       s.equippedBelt = st;
+                       sourceArr.splice(data.index, 1);
+                       s.logs.push(`Equipped ${st.name} in belt.`);
+                    });
+                  }
+                } catch(err) {}
+              }}
+              onClick={() => {
+                if (selectedItem && selectedItem.type === 'item' && (state.phase === 'STASH' || state.phase === 'EXTRACTED') && selectedItem.source !== 'hands' && selectedItem.source !== 'belt') {
+                  doAction(s => {
+                     const sourceArr = selectedItem.source === 'stash' ? s.stashItems : selectedItem.source === 'inventory' ? s.inventoryItems : selectedItem.source === 'pending' ? s.pendingLootItems : null;
+                     if (!sourceArr) return;
+                     
+                     const st = sourceArr[selectedItem.index];
+                     const currentWeight = getInventoryWeight(s);
+                     const oldEquipmentWeight = s.equippedBelt ? ITEM_WEIGHTS.item + s.equippedBelt.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die : 0;
+                     const newEquipmentWeight = ITEM_WEIGHTS.item + st.slots.filter(sl => sl.slotted !== null).length * ITEM_WEIGHTS.die;
+                     
+                     if (currentWeight - oldEquipmentWeight + newEquipmentWeight > MAX_WEIGHT) {
+                       s.logs.push('Cannot equip this item, it is too heavy!');
+                       return;
+                     }
+                     
+                     if (s.equippedBelt) {
+                       sourceArr.push(s.equippedBelt);
+                     }
+                     s.equippedBelt = st;
+                     sourceArr.splice(selectedItem.index, 1);
+                     s.logs.push(`Equipped ${st.name} in belt.`);
+                  });
+                  setSelectedItem(null);
+                }
+              }}
+            >
+              {state.equippedBelt ? (
+                <div style={{ marginBottom: '8px' }}>
+                  <EquipmentCard item={state.equippedBelt} source="belt" index={0} isEquipped={true} doAction={doAction} selectedItem={selectedItem} setSelectedItem={setSelectedItem} />
+                </div>
+              ) : (
+                <div style={{ color: '#555', textAlign: 'center', marginTop: '16px' }}>Nothing equipped</div>
               )}
             </div>
 
             <div 
-              style={{ marginTop: '16px', border: '1px dashed #444', padding: '8px', borderRadius: '4px', minHeight: '100px' }}
+              style={{ marginTop: '16px', border: '1px dashed #444', padding: '8px', borderRadius: '4px', minHeight: '100px', cursor: (selectedItem && selectedItem.source !== 'inventory') ? 'pointer' : 'default' }}
               onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -510,23 +709,25 @@ export default function GamePage() {
                   doAction(s => {
                     if (data.source === 'inventory') return; 
                     
-                    if (data.type === 'die') {
-                       if (data.source === 'staff_slot') {
-                         let sourceStaff = null;
-                         if (data.staffSource === 'equipped') sourceStaff = s.equippedStaff;
-                         else if (data.staffSource === 'inventory') sourceStaff = s.inventoryStaves[data.staffIndex];
-                         else if (data.staffSource === 'stash') sourceStaff = s.stashStaves[data.staffIndex];
-                         else if (data.staffSource === 'pending') sourceStaff = s.pendingLootStaves[data.staffIndex];
+                     if (data.type === 'die') {
+                       
+                       if (data.source === 'item_slot') {
+                         let sourceEquipment = null;
+                         if (data.itemSource === 'hands') sourceEquipment = s.equippedHands;
+                         else if (data.itemSource === 'belt') sourceEquipment = s.equippedBelt;
+                         else if (data.itemSource === 'inventory') sourceEquipment = s.inventoryItems[data.itemIndex];
+                         else if (data.itemSource === 'stash') sourceEquipment = s.stashItems[data.itemIndex];
+                         else if (data.itemSource === 'pending') sourceEquipment = s.pendingLootItems[data.itemIndex];
                          
-                         if (!sourceStaff) return;
+                         if (!sourceEquipment) return;
                          
-                         if ((data.staffSource === 'stash' || data.staffSource === 'pending') && getInventoryWeight(s) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
+                         if ((data.itemSource === 'stash' || data.itemSource === 'pending') && getInventoryWeight(s) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
                            s.logs.push('Inventory is too heavy!');
                            return;
                          }
 
-                         const die = sourceStaff.slots[data.index].slotted;
-                         sourceStaff.slots[data.index].slotted = null;
+                         const die = sourceEquipment.slots[data.index].slotted;
+                         sourceEquipment.slots[data.index].slotted = null;
                          s.inventoryDice.push(die!);
                          return;
                        }
@@ -539,35 +740,105 @@ export default function GamePage() {
                        if (sourceArr) {
                          s.inventoryDice.push(sourceArr.splice(data.index, 1)[0]);
                        }
-                    } else if (data.type === 'staff') {
-                       if (data.source === 'equipped') {
-                         const st = s.equippedStaff!;
-                         s.equippedStaff = null;
-                         s.inventoryStaves.push(st);
+                    } else if (data.type === 'item') {
+                       if (data.source === 'hands') {
+                         const st = s.equippedHands!;
+                         s.equippedHands = null;
+                         s.inventoryItems.push(st);
+                         return;
+                       }
+                       if (data.source === 'belt') {
+                         const st = s.equippedBelt!;
+                         s.equippedBelt = null;
+                         s.inventoryItems.push(st);
                          return;
                        }
                        
                        let weightIncrease = 0;
-                       const sourceArr = data.source === 'pending' ? s.pendingLootStaves : data.source === 'stash' ? s.stashStaves : null;
+                       const sourceArr = data.source === 'pending' ? s.pendingLootItems : data.source === 'stash' ? s.stashItems : null;
                        if (!sourceArr) return;
                        const st = sourceArr[data.index];
-                       weightIncrease = ITEM_WEIGHTS.staff + st.slots.filter(sl=>sl.slotted).length * ITEM_WEIGHTS.die;
+                       weightIncrease = ITEM_WEIGHTS.item + st.slots.filter(sl=>sl.slotted).length * ITEM_WEIGHTS.die;
                        
                        if (getInventoryWeight(s) + weightIncrease > MAX_WEIGHT) {
                          s.logs.push('Inventory is too heavy!');
                          return;
                        }
-                       s.inventoryStaves.push(sourceArr.splice(data.index, 1)[0]);
+                       s.inventoryItems.push(sourceArr.splice(data.index, 1)[0]);
                     }
                   });
                 } catch(err) {}
               }}
+              onClick={() => {
+                if (selectedItem && selectedItem.source !== 'inventory') {
+                  doAction(s => {
+                    if (selectedItem.type === 'die') {
+                       
+                       if (selectedItem.source === 'item_slot') {
+                         let sourceEquipment = null;
+                         if (selectedItem.itemSource === 'hands') sourceEquipment = s.equippedHands;
+                         else if (selectedItem.itemSource === 'belt') sourceEquipment = s.equippedBelt;
+                         else if (selectedItem.itemSource === 'inventory') sourceEquipment = s.inventoryItems[selectedItem.itemIndex!];
+                         else if (selectedItem.itemSource === 'stash') sourceEquipment = s.stashItems[selectedItem.itemIndex!];
+                         else if (selectedItem.itemSource === 'pending') sourceEquipment = s.pendingLootItems[selectedItem.itemIndex!];
+                         
+                         if (!sourceEquipment) return;
+                         
+                         if ((selectedItem.itemSource === 'stash' || selectedItem.itemSource === 'pending') && getInventoryWeight(s) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
+                           s.logs.push('Inventory is too heavy!');
+                           return;
+                         }
+
+                         const die = sourceEquipment.slots[selectedItem.index].slotted;
+                         sourceEquipment.slots[selectedItem.index].slotted = null;
+                         s.inventoryDice.push(die!);
+                         return;
+                       }
+                       
+                       if (getInventoryWeight(s) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
+                         s.logs.push('Inventory is too heavy!');
+                         return;
+                       }
+                       const sourceArr = selectedItem.source === 'pending' ? s.pendingLootDice : selectedItem.source === 'stash' ? s.stashDice : null;
+                       if (sourceArr) {
+                         s.inventoryDice.push(sourceArr.splice(selectedItem.index, 1)[0]);
+                       }
+                    } else if (selectedItem.type === 'item') {
+                       if (selectedItem.source === 'hands') {
+                         const st = s.equippedHands!;
+                         s.equippedHands = null;
+                         s.inventoryItems.push(st);
+                         return;
+                       }
+                       if (selectedItem.source === 'belt') {
+                         const st = s.equippedBelt!;
+                         s.equippedBelt = null;
+                         s.inventoryItems.push(st);
+                         return;
+                       }
+                       
+                       let weightIncrease = 0;
+                       const sourceArr = selectedItem.source === 'pending' ? s.pendingLootItems : selectedItem.source === 'stash' ? s.stashItems : null;
+                       if (!sourceArr) return;
+                       const st = sourceArr[selectedItem.index];
+                       weightIncrease = ITEM_WEIGHTS.item + st.slots.filter(sl=>sl.slotted).length * ITEM_WEIGHTS.die;
+                       
+                       if (getInventoryWeight(s) + weightIncrease > MAX_WEIGHT) {
+                         s.logs.push('Inventory is too heavy!');
+                         return;
+                       }
+                       s.inventoryItems.push(sourceArr.splice(selectedItem.index, 1)[0]);
+                    }
+                  });
+                  setSelectedItem(null);
+                }
+              }}
             >
               <div style={{ color: '#aaa', marginBottom: '8px', textTransform: 'uppercase', fontSize: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <span>Inventory</span>
-                {state.phase === 'STASH' && (state.inventoryStaves.length > 0 || state.inventoryDice.length > 0) && (
+                {state.phase === 'STASH' && (state.inventoryItems.length > 0 || state.inventoryDice.length > 0) && (
                   <button 
-                    onClick={() => doAction(moveAllToStash)}
+                    onClick={(e) => { e.stopPropagation(); doAction(moveAllToStash); }}
                     style={{ padding: '2px 8px', fontSize: '0.75rem', background: '#333', border: '1px solid #555', borderRadius: '4px', cursor: 'pointer', color: '#fff' }}
                   >
                     Move all to stash
@@ -575,20 +846,27 @@ export default function GamePage() {
                 )}
               </div>
               <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                {state.inventoryStaves.map((st, i) => (
-                  <StaffCard key={`inv-st-${i}`} staff={st} source="inventory" index={i} isEquipped={false} doAction={doAction} />
+                {state.inventoryItems.map((st, i) => (
+                  <EquipmentCard key={`inv-st-${i}`} item={st} source="inventory" index={i} isEquipped={false} doAction={doAction} selectedItem={selectedItem} setSelectedItem={setSelectedItem} />
                 ))}
-                {state.inventoryDice.map((die, i) => (
-                  <div 
-                    key={`inv-die-${i}`} 
-                    draggable
-                    onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'inventory', index: i }))}
-                    style={{ padding: '2px 4px', border: '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', cursor: 'grab', fontSize: '0.75rem', display: 'inline-block' }}
-                  >
-                    {die}
-                  </div>
-                ))}
-                {(state.inventoryStaves.length === 0 && state.inventoryDice.length === 0) && (
+                {state.inventoryDice.map((die, i) => {
+                  const isSelected = selectedItem?.type === 'die' && selectedItem.source === 'inventory' && selectedItem.index === i;
+                  return (
+                    <div 
+                      key={`inv-die-${i}`} 
+                      draggable
+                      onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'inventory', index: i }))}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSelectedItem(isSelected ? null : { type: 'die', source: 'inventory', index: i });
+                      }}
+                      style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                    >
+                      {die}
+                    </div>
+                  );
+                })}
+                {(state.inventoryItems.length === 0 && state.inventoryDice.length === 0) && (
                   <div style={{ color: '#555', width: '100%', textAlign: 'center', marginTop: '16px' }}>Empty</div>
                 )}
               </div>
@@ -610,16 +888,16 @@ export default function GamePage() {
                 ))}
 
                 <div style={{ color: '#ffd700', marginTop: '16px', marginBottom: '8px', textTransform: 'uppercase', fontSize: '0.75rem', borderBottom: '1px solid rgba(255, 215, 0, 0.3)', paddingBottom: '4px' }}>Loot Picked Up</div>
-                {(!state.lastExtraction?.staves.length) && <div style={{ color: '#555' }}>None</div>}
+                {(!state.lastExtraction?.items.length) && <div style={{ color: '#555' }}>None</div>}
                 
-                {state.lastExtraction?.staves.map((st, i) => (
+                {state.lastExtraction?.items.map((st, i) => (
                    <div key={`st-${i}`} style={{ color: getRarityColor(st.rarity), marginBottom: '4px' }}>- {st.name}</div>
                 ))}
               </div>
             </>
           ) : (state.phase === 'STASH') ? (
             <div 
-              style={{ flex: 1 }}
+              style={{ flex: 1, cursor: (selectedItem && selectedItem.source !== 'stash') ? 'pointer' : 'default' }}
               onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
               onDrop={(e) => {
                 e.preventDefault();
@@ -631,16 +909,18 @@ export default function GamePage() {
                     if (data.source === 'stash') return;
                     
                     if (data.type === 'die') {
-                       if (data.source === 'staff_slot') {
-                         let sourceStaff = null;
-                         if (data.staffSource === 'equipped') sourceStaff = s.equippedStaff;
-                         else if (data.staffSource === 'inventory') sourceStaff = s.inventoryStaves[data.staffIndex];
-                         else if (data.staffSource === 'stash') sourceStaff = s.stashStaves[data.staffIndex];
-                         else if (data.staffSource === 'pending') sourceStaff = s.pendingLootStaves[data.staffIndex];
+                       
+                       if (data.source === 'item_slot') {
+                         let sourceEquipment = null;
+                         if (data.itemSource === 'hands') sourceEquipment = s.equippedHands;
+                         else if (data.itemSource === 'belt') sourceEquipment = s.equippedBelt;
+                         else if (data.itemSource === 'inventory') sourceEquipment = s.inventoryItems[data.itemIndex];
+                         else if (data.itemSource === 'stash') sourceEquipment = s.stashItems[data.itemIndex];
+                         else if (data.itemSource === 'pending') sourceEquipment = s.pendingLootItems[data.itemIndex];
                          
-                         if (!sourceStaff) return;
-                         const die = sourceStaff.slots[data.index].slotted;
-                         sourceStaff.slots[data.index].slotted = null;
+                         if (!sourceEquipment) return;
+                         const die = sourceEquipment.slots[data.index].slotted;
+                         sourceEquipment.slots[data.index].slotted = null;
                          s.stashDice.push(die!);
                          return;
                        }
@@ -648,41 +928,99 @@ export default function GamePage() {
                        if (sourceArr) {
                          s.stashDice.push(sourceArr.splice(data.index, 1)[0]);
                        }
-                    } else if (data.type === 'staff') {
-                       if (data.source === 'equipped') {
-                         const st = s.equippedStaff!;
-                         s.equippedStaff = null;
-                         s.stashStaves.push(st);
+                    } else if (data.type === 'item') {
+                       if (data.source === 'hands') {
+                         const st = s.equippedHands!;
+                         s.equippedHands = null;
+                         s.stashItems.push(st);
                          return;
                        }
-                       const sourceArr = data.source === 'inventory' ? s.inventoryStaves : null;
+                       if (data.source === 'belt') {
+                         const st = s.equippedBelt!;
+                         s.equippedBelt = null;
+                         s.stashItems.push(st);
+                         return;
+                       }
+                       const sourceArr = data.source === 'inventory' ? s.inventoryItems : null;
                        if (sourceArr) {
-                         s.stashStaves.push(sourceArr.splice(data.index, 1)[0]);
+                         s.stashItems.push(sourceArr.splice(data.index, 1)[0]);
                        }
                     }
                   });
                 } catch(err) {}
+              }}
+              onClick={() => {
+                if (selectedItem && selectedItem.source !== 'stash') {
+                  doAction(s => {
+                    if (selectedItem.type === 'die') {
+                       
+                       if (selectedItem.source === 'item_slot') {
+                         let sourceEquipment = null;
+                         if (selectedItem.itemSource === 'hands') sourceEquipment = s.equippedHands;
+                         else if (selectedItem.itemSource === 'belt') sourceEquipment = s.equippedBelt;
+                         else if (selectedItem.itemSource === 'inventory') sourceEquipment = s.inventoryItems[selectedItem.itemIndex!];
+                         else if (selectedItem.itemSource === 'stash') sourceEquipment = s.stashItems[selectedItem.itemIndex!];
+                         else if (selectedItem.itemSource === 'pending') sourceEquipment = s.pendingLootItems[selectedItem.itemIndex!];
+                         
+                         if (!sourceEquipment) return;
+                         const die = sourceEquipment.slots[selectedItem.index].slotted;
+                         sourceEquipment.slots[selectedItem.index].slotted = null;
+                         s.stashDice.push(die!);
+                         return;
+                       }
+                       const sourceArr = selectedItem.source === 'inventory' ? s.inventoryDice : null;
+                       if (sourceArr) {
+                         s.stashDice.push(sourceArr.splice(selectedItem.index, 1)[0]);
+                       }
+                    } else if (selectedItem.type === 'item') {
+                       if (selectedItem.source === 'hands') {
+                         const st = s.equippedHands!;
+                         s.equippedHands = null;
+                         s.stashItems.push(st);
+                         return;
+                       }
+                       if (selectedItem.source === 'belt') {
+                         const st = s.equippedBelt!;
+                         s.equippedBelt = null;
+                         s.stashItems.push(st);
+                         return;
+                       }
+                       const sourceArr = selectedItem.source === 'inventory' ? s.inventoryItems : null;
+                       if (sourceArr) {
+                         s.stashItems.push(sourceArr.splice(selectedItem.index, 1)[0]);
+                       }
+                    }
+                  });
+                  setSelectedItem(null);
+                }
               }}
             >
               <div style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '8px', textAlign: 'center', color: '#ffb' }}>STASH</div>
               <div style={{ fontSize: '0.85rem' }}>
                 <div style={{ color: '#aaa', marginBottom: '4px', textTransform: 'uppercase', fontSize: '0.75rem' }}>Stored Items</div>
                 <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginBottom: '16px' }}>
-                  {state.stashStaves.map((s, i) => (
-                    <StaffCard key={`stash-staff-${i}`} staff={s} source="stash" index={i} isEquipped={false} doAction={doAction} onDoubleClick={() => doAction(st => takeStashItem(st, i, 'staff'))} />
+                  {state.stashItems.map((s, i) => (
+                    <EquipmentCard key={`stash-item-${i}`} item={s} source="stash" index={i} isEquipped={false} doAction={doAction} onDoubleClick={() => doAction(st => takeStashItem(st, i, 'item'))} selectedItem={selectedItem} setSelectedItem={setSelectedItem} />
                   ))}
-                  {state.stashDice.map((die, i) => (
-                    <div 
-                      key={`stash-die-${i}`}
-                      draggable
-                      onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'stash', index: i }))}
-                      onDoubleClick={() => doAction(st => takeStashItem(st, i, 'die'))}
-                      style={{ padding: '2px 4px', border: '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', cursor: 'grab', fontSize: '0.75rem', display: 'inline-block' }}
-                    >
-                      {die}
-                    </div>
-                  ))}
-                  {(state.stashStaves.length === 0 && state.stashDice.length === 0) && (
+                  {state.stashDice.map((die, i) => {
+                    const isSelected = selectedItem?.type === 'die' && selectedItem.source === 'stash' && selectedItem.index === i;
+                    return (
+                      <div 
+                        key={`stash-die-${i}`}
+                        draggable
+                        onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'stash', index: i }))}
+                        onDoubleClick={() => doAction(st => takeStashItem(st, i, 'die'))}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedItem(isSelected ? null : { type: 'die', source: 'stash', index: i });
+                        }}
+                        style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                      >
+                        {die}
+                      </div>
+                    );
+                  })}
+                  {(state.stashItems.length === 0 && state.stashDice.length === 0) && (
                     <div style={{ color: '#555', width: '100%' }}>Empty</div>
                   )}
                 </div>
@@ -719,7 +1057,7 @@ export default function GamePage() {
                 </div>
               )}
               
-              {(state.pendingLootDice.length > 0 || state.pendingLootStaves.length > 0) && (
+              {(state.pendingLootDice.length > 0 || state.pendingLootItems.length > 0) && (
                 <div style={{ marginTop: '16px', fontSize: '0.85rem', background: 'rgba(255, 255, 255, 0.05)', padding: '8px', borderRadius: '4px', border: '1px solid rgba(255, 255, 255, 0.1)' }}>
                    <div style={{ fontWeight: 'bold', color: '#fff', marginBottom: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                      <span>LOOT</span>
@@ -731,20 +1069,27 @@ export default function GamePage() {
                      </button>
                    </div>
                    <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-                     {state.pendingLootStaves.map((st, i) => (
-                       <StaffCard key={`loot-st-${i}`} staff={st} source="pending" index={i} isEquipped={false} doAction={doAction} onDoubleClick={() => doAction(s => takeLootItem(s, i, 'staff'))} />
+                     {state.pendingLootItems.map((st, i) => (
+                       <EquipmentCard key={`loot-st-${i}`} item={st} source="pending" index={i} isEquipped={false} doAction={doAction} onDoubleClick={() => doAction(s => takeLootItem(s, i, 'item'))} selectedItem={selectedItem} setSelectedItem={setSelectedItem} />
                      ))}
-                     {state.pendingLootDice.map((die, idx) => (
-                       <div 
-                         key={`loot-die-${idx}`} 
-                         draggable
-                         onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'pending', index: idx }))}
-                         onDoubleClick={() => doAction(s => takeLootItem(s, idx, 'die'))}
-                         style={{ padding: '2px 4px', border: '1px solid #555', borderRadius: '4px', background: 'rgba(255,255,255,0.1)', cursor: 'grab', fontSize: '0.75rem', display: 'inline-block' }}
-                       >
-                         {die}
-                       </div>
-                     ))}
+                     {state.pendingLootDice.map((die, idx) => {
+                       const isSelected = selectedItem?.type === 'die' && selectedItem.source === 'pending' && selectedItem.index === idx;
+                       return (
+                         <div 
+                           key={`loot-die-${idx}`} 
+                           draggable
+                           onDragStart={(e) => e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'pending', index: idx }))}
+                           onDoubleClick={() => doAction(s => takeLootItem(s, idx, 'die'))}
+                           onClick={(e) => {
+                             e.stopPropagation();
+                             setSelectedItem(isSelected ? null : { type: 'die', source: 'pending', index: idx });
+                           }}
+                           style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                         >
+                           {die}
+                         </div>
+                       );
+                     })}
                    </div>
                 </div>
               )}

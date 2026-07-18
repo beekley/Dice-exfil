@@ -2,15 +2,16 @@ export type DieType = 'd4' | 'd6' | 'd6+1' | 'd8' | 'd10' | 'd12' | 'd20';
 
 export type Rarity = 'Common' | 'Uncommon' | 'Rare' | 'Mythic';
 
-export interface StaffSlot {
+export interface EquipmentSlot {
   type: DieType | 'Any';
   slotted: DieType | null;
 }
 
-export interface Staff {
+export interface Equipment {
   id: string;
+  itemType?: 'weapon' | 'potion';
   name: string;
-  slots: StaffSlot[];
+  slots: EquipmentSlot[];
   rarity: Rarity;
 }
 
@@ -38,12 +39,13 @@ export interface GameState {
   playerDamageTaken: number | null;
   enemyDamageTaken: number | null;
   
-  equippedStaff: Staff | null;
+  equippedHands: Equipment | null;
+  equippedBelt: Equipment | null;
   
-  stashStaves: Staff[];
+  stashItems: Equipment[];
   stashDice: DieType[];
   
-  inventoryStaves: Staff[];
+  inventoryItems: Equipment[];
   inventoryDice: DieType[];
   
   roomNum: number;
@@ -52,10 +54,10 @@ export interface GameState {
   enemiesDefeated: string[];
   lastExtraction: {
     enemies: string[];
-    staves: Staff[];
+    items: Equipment[];
   } | null;
   
-  pendingLootStaves: Staff[];
+  pendingLootItems: Equipment[];
   pendingLootDice: DieType[]; // Dice dropped by enemy in current room
 
   logs: string[];
@@ -67,18 +69,19 @@ export const INITIAL_STATE: GameState = {
   maxHp: 20,
   playerDamageTaken: null,
   enemyDamageTaken: null,
-  equippedStaff: null,
-  stashStaves: [
-    { id: 'staff_novice', name: 'Novice Staff', slots: [{ type: 'd6', slotted: null }], rarity: 'Common' }
+  equippedHands: null,
+  equippedBelt: { id: 'flask_1', itemType: 'potion', name: 'Potion Flask', slots: [{ type: 'Any', slotted: null }], rarity: 'Common' },
+  stashItems: [
+    { id: 'item_novice', name: 'Novice Equipment', slots: [{ type: 'd6', slotted: null }], rarity: 'Common' }
   ],
   stashDice: ['d6'],
-  inventoryStaves: [],
+  inventoryItems: [],
   inventoryDice: [],
   roomNum: 0,
   enemy: null,
   enemiesDefeated: [],
   lastExtraction: null,
-  pendingLootStaves: [],
+  pendingLootItems: [],
   pendingLootDice: [],
   logs: ['Welcome to the Stash. Prepare for the raid.']
 };
