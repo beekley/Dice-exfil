@@ -2,9 +2,16 @@ export type DieType = 'd4' | 'd6' | 'd6+1' | 'd8' | 'd10' | 'd12' | 'd20';
 
 export type Rarity = 'Common' | 'Uncommon' | 'Rare' | 'Mythic';
 
+export type ElementType = 'none' | 'fire' | 'lightning' | 'ice';
+
+export interface Die {
+  type: DieType;
+  element: ElementType;
+}
+
 export interface EquipmentSlot {
   type: DieType | 'Any';
-  slotted: DieType | null;
+  slotted: Die | null;
 }
 
 export interface Equipment {
@@ -21,6 +28,8 @@ export interface Enemy {
   maxHp: number;
   minDamage: number;
   maxDamage: number;
+  weakness?: ElementType;
+  resistance?: ElementType;
 }
 
 export type GamePhase = 
@@ -43,10 +52,10 @@ export interface GameState {
   equippedBelt: Equipment | null;
   
   stashItems: Equipment[];
-  stashDice: DieType[];
+  stashDice: Die[];
   
   inventoryItems: Equipment[];
-  inventoryDice: DieType[];
+  inventoryDice: Die[];
   
   roomNum: number;
   enemy: Enemy | null;
@@ -58,7 +67,7 @@ export interface GameState {
   } | null;
   
   pendingLootItems: Equipment[];
-  pendingLootDice: DieType[]; // Dice dropped by enemy in current room
+  pendingLootDice: Die[]; // Dice dropped by enemy in current room
 
   logs: string[];
 }
@@ -74,7 +83,7 @@ export const INITIAL_STATE: GameState = {
   stashItems: [
     { id: 'item_novice', name: 'Novice Equipment', slots: [{ type: 'd6', slotted: null }], rarity: 'Common' }
   ],
-  stashDice: ['d6'],
+  stashDice: [{ type: 'd6', element: 'none' }],
   inventoryItems: [],
   inventoryDice: [],
   roomNum: 0,

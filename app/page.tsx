@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { INITIAL_STATE, GameState, DieType, Equipment } from '@/lib/game/types';
-import { enterRaid, attackEnemy, extract, nextRoom, acknowledgeDeath, acknowledgeExtract, takeItems, slotDie, takeDie, takeAllLoot, moveAllToStash, takeStashItem, takeLootItem, getInventoryWeight, MAX_WEIGHT, DICE_MAX, ITEM_WEIGHTS, drinkPotion } from '@/lib/game/engine';
+import { INITIAL_STATE, GameState, DieType, Equipment, Die, ElementType } from '@/lib/game/types';
+import { enterRaid, attackEnemy, extract, nextRoom, acknowledgeDeath, acknowledgeExtract, slotDie, takeAllLoot, moveAllToStash, takeStashItem, takeLootItem, getInventoryWeight, MAX_WEIGHT, DICE_MAX, ITEM_WEIGHTS, drinkPotion } from '@/lib/game/engine';
 
 const getRarityColor = (rarity: string) => {
   switch (rarity) {
@@ -14,10 +14,19 @@ const getRarityColor = (rarity: string) => {
   }
 }
 
+const getElementColor = (el: string) => {
+  switch (el) {
+    case 'fire': return '#fca5a5'; // Tailwind red-300
+    case 'ice': return '#bfdbfe'; // Tailwind blue-200
+    case 'lightning': return '#fef08a'; // Tailwind yellow-200
+    default: return '#fff';
+  }
+}
+
 function DieAnimation({ 
 
   id,
-  dieType, 
+  die, 
   result, 
   fading,
   tapped,
@@ -25,7 +34,7 @@ function DieAnimation({
   onTap
 }: { 
   id: number,
-  dieType: DieType, 
+  die: Die, 
   result: number, 
   fading: boolean,
   tapped: boolean,
@@ -65,7 +74,7 @@ function DieAnimation({
     let stopped = false;
     
     const scrambleInterval = setInterval(() => {
-       if (!stopped && !tappedRef.current) setDisplay(Math.floor(Math.random() * DICE_MAX[dieType]) + 1);
+       if (!stopped && !tappedRef.current) setDisplay(Math.floor(Math.random() * DICE_MAX[die.type]) + 1);
     }, 50);
 
     const update = () => {
@@ -125,7 +134,7 @@ function DieAnimation({
       clearInterval(scrambleInterval);
       stopped = true;
     };
-  }, [dieType, id]);
+  }, [die, id]);
 
   return (
     <div 
@@ -150,7 +159,7 @@ function DieAnimation({
          transform: `rotate(${rotation}deg)`,
          fontSize: '32px',
          fontWeight: 'bold',
-         background: tapped ? '#ffeb3b' : '#fff',
+         background: tapped ? '#ffeb3b' : getElementColor(die.element),
          color: '#000',
          border: '2px solid #000',
          width: '64px',
@@ -169,7 +178,7 @@ function DieAnimation({
 
 type ActiveDie = {
   id: number;
-  type: DieType;
+  die: Die;
   result: number;
   landed: boolean;
   fading: boolean;
@@ -253,9 +262,9 @@ function EquipmentCard({
                     e.stopPropagation();
                     e.dataTransfer.setData('application/json', JSON.stringify({ type: 'die', source: 'item_slot', index: i, itemSource: source, itemIndex: index }));
                   }}
-                  style={{ color: '#ffd700', fontWeight: 'bold' }}
+                  style={{ color: slot.slotted.element === 'none' ? '#ffd700' : getElementColor(slot.slotted.element), fontWeight: 'bold' }}
                 >
-                  {slot.slotted}
+                  {slot.slotted.type}
                 </span>
              ) : <span style={{ color: '#555' }}>Empty</span>}
            </div>
@@ -273,6 +282,8 @@ export default function GamePage() {
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
 
   const processedDiceRef = useRef<number | null>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
 
   useEffect(() => {
     if (state.playerDamageTaken !== null || state.enemyDamageTaken !== null) {
@@ -297,7 +308,7 @@ export default function GamePage() {
       setState(prevState => {
         const nextState = JSON.parse(JSON.stringify(prevState));
         if (activeDiceAction === 'attack') {
-          const attacks = activeDice.map(d => ({die: d.type, damage: d.result}));
+          const attacks = activeDice.map(d => ({die: d.die, damage: d.result}));
           attackEnemy(nextState, attacks);
         } else if (activeDiceAction === 'heal_hands' || activeDiceAction === 'heal_belt') {
           const healAmount = activeDice.reduce((acc, d) => acc + d.result, 0);
@@ -309,14 +320,52 @@ export default function GamePage() {
     }
   }, [activeDice, activeDiceAction]);
 
+  
+  const saveGame = () => {
+    localStorage.setItem('dice_game_save', JSON.stringify({
+      stashItems: state.stashItems,
+      stashDice: state.stashDice,
+    }));
+  };
+
+  const loadGame = () => {
+    const saved = localStorage.getItem('dice_game_save');
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        setState(prev => {
+           const draft = JSON.parse(JSON.stringify(INITIAL_STATE));
+           draft.stashItems = parsed.stashItems || [];
+           draft.stashDice = parsed.stashDice || [];
+           return draft;
+        });
+        setIsMenuOpen(false);
+      } catch(e) {}
+    }
+  };
+
+  const newGame = () => {
+    setState(JSON.parse(JSON.stringify(INITIAL_STATE)));
+    setIsMenuOpen(false);
+  };
+
   const doAction = (actionFn: (s: GameState) => void) => {
     if (activeDice.length > 0 && activeDice.some(d => !d.landed)) return;
     if (activeDice.length > 0 && activeDice.some(d => d.fading)) return;
     
     const processAction = () => {
         const nextState = JSON.parse(JSON.stringify(state));
+        const prevPhase = nextState.phase;
         actionFn(nextState);
         setState(nextState);
+        if (nextState.phase === 'STASH' && prevPhase !== 'STASH') {
+           setTimeout(() => {
+              localStorage.setItem('dice_game_save', JSON.stringify({
+                stashItems: nextState.stashItems,
+                stashDice: nextState.stashDice,
+              }));
+           }, 0);
+        }
     };
 
     if (activeDice.length > 0) {
@@ -339,16 +388,16 @@ export default function GamePage() {
       const item = state.equippedHands;
       if (!item) return;
 
-      const diceToRoll = item.slots.map(s => s.slotted).filter(d => d !== null) as DieType[];
+      const diceToRoll = item.slots.map(s => s.slotted).filter(d => d !== null) as Die[];
       if (diceToRoll.length === 0) return;
 
       const newDice: ActiveDie[] = [];
       for (let i = 0; i < diceToRoll.length; i++) {
         const die = diceToRoll[i];
-        const damage = Math.floor(Math.random() * DICE_MAX[die]) + 1 + (die === 'd6+1' ? 1 : 0);
+        const damage = Math.floor(Math.random() * DICE_MAX[die.type]) + 1 + (die.type === 'd6+1' ? 1 : 0);
         newDice.push({
           id: Date.now() + i + Math.floor(Math.random() * 1000),
-          type: die,
+          die: die,
           result: damage,
           landed: false,
           fading: false,
@@ -370,18 +419,18 @@ export default function GamePage() {
   }, [activeDice, state.equippedHands]);
 
   const getPotionInfo = (s: GameState, preferredSource?: 'hands' | 'belt') => {
-    if (preferredSource === 'hands' && s.equippedHands?.itemType === 'potion' && s.equippedHands.slots[0].slotted) {
-      return { source: 'hands' as const, die: s.equippedHands.slots[0].slotted };
+    if (preferredSource === 'hands' && s.equippedHands?.itemType === 'potion' && s.equippedHands.slots.some(sl => sl.slotted)) {
+      return { source: 'hands' as const, dice: s.equippedHands.slots.map(sl => sl.slotted).filter(d => d !== null) as Die[] };
     }
-    if (preferredSource === 'belt' && s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots[0].slotted) {
-      return { source: 'belt' as const, die: s.equippedBelt.slots[0].slotted };
+    if (preferredSource === 'belt' && s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots.some(sl => sl.slotted)) {
+      return { source: 'belt' as const, dice: s.equippedBelt.slots.map(sl => sl.slotted).filter(d => d !== null) as Die[] };
     }
     // Fallback if no preferred source provided
-    if (s.equippedHands?.itemType === 'potion' && s.equippedHands.slots[0].slotted) {
-      return { source: 'hands' as const, die: s.equippedHands.slots[0].slotted };
+    if (s.equippedHands?.itemType === 'potion' && s.equippedHands.slots.some(sl => sl.slotted)) {
+      return { source: 'hands' as const, dice: s.equippedHands.slots.map(sl => sl.slotted).filter(d => d !== null) as Die[] };
     }
-    if (s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots[0].slotted) {
-      return { source: 'belt' as const, die: s.equippedBelt.slots[0].slotted };
+    if (s.equippedBelt?.itemType === 'potion' && s.equippedBelt.slots.some(sl => sl.slotted)) {
+      return { source: 'belt' as const, dice: s.equippedBelt.slots.map(sl => sl.slotted).filter(d => d !== null) as Die[] };
     }
     return null;
   };
@@ -393,18 +442,16 @@ export default function GamePage() {
     const startDrink = () => {
       const potion = getPotionInfo(state, source);
       if (!potion) return;
-      const die = potion.die;
 
       setActiveDiceAction(source === 'hands' ? 'heal_hands' : 'heal_belt');
-      const healAmt = Math.floor(Math.random() * DICE_MAX[die]) + 1 + (die === 'd6+1' ? 1 : 0);
-      const newDice: ActiveDie[] = [{
-        id: Date.now() + Math.floor(Math.random() * 1000),
-        type: die,
-        result: healAmt,
+      const newDice: ActiveDie[] = potion.dice.map((die, i) => ({
+        id: Date.now() + Math.floor(Math.random() * 1000) + i,
+        die: die,
+        result: Math.floor(Math.random() * DICE_MAX[die.type]) + 1 + (die.type === 'd6+1' ? 1 : 0),
         landed: false,
         fading: false,
         tapped: false
-      }];
+      }));
 
       setTapsThisAttack(0);
       setActiveDice(newDice);
@@ -425,7 +472,7 @@ export default function GamePage() {
     setTapsThisAttack(prev => prev + 1);
     setActiveDice(prev => prev.map(d => {
       if (d.id === id && !d.landed) {
-        return { ...d, result: DICE_MAX[d.type] + (d.type === 'd6+1' ? 1 : 0), tapped: true };
+        return { ...d, result: DICE_MAX[d.die.type] + (d.die.type === 'd6+1' ? 1 : 0), tapped: true };
       }
       return d;
     }));
@@ -503,12 +550,12 @@ export default function GamePage() {
   }, [options, activeDice]);
 
   return (
-    <div style={{ fontFamily: 'monospace', height: '100dvh', width: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', touchAction: state.phase === 'RAID_BATTLE' ? 'none' : 'auto', color: 'white', background: '#111' }}>
+    <div style={{ fontFamily: 'monospace', height: '100dvh', width: '100vw', display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative', touchAction: state.phase === 'RAID_BATTLE' ? 'none' : 'auto', userSelect: activeDice.length > 0 ? 'none' : 'auto', WebkitUserSelect: activeDice.length > 0 ? 'none' : 'auto', color: 'white', background: '#111' }}>
       {activeDice.map(die => (
         <DieAnimation 
           key={die.id}
           id={die.id}
-          dieType={die.type} 
+          die={die.die} 
           result={die.result} 
           fading={die.fading}
           tapped={die.tapped}
@@ -517,8 +564,10 @@ export default function GamePage() {
         />
       ))}
       
-      <div style={{ padding: '8px', textAlign: 'center', borderBottom: '1px solid #444', fontSize: '1rem', flexShrink: 0, fontWeight: 'bold' }}>
-         === Phase: {state.phase} === {state.phase === 'RAID_BATTLE' ? `(Room ${state.roomNum})` : ''}
+      <div style={{ padding: '8px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #444', fontSize: '1rem', flexShrink: 0, fontWeight: 'bold' }}>
+         <button onClick={() => setIsMenuOpen(true)} style={{ background: 'transparent', color: 'white', border: '1px solid #555', padding: '4px 8px', borderRadius: '4px', cursor: 'pointer' }}>Menu</button>
+         <div>=== Phase: {state.phase} === {state.phase === 'RAID_BATTLE' ? `(Room ${state.roomNum})` : ''}</div>
+         <div style={{ width: '50px' }}></div>
       </div>
       
       <div style={{ flex: 1, display: 'flex', flexDirection: 'row', overflow: 'hidden' }}>
@@ -860,9 +909,9 @@ export default function GamePage() {
                         e.stopPropagation();
                         setSelectedItem(isSelected ? null : { type: 'die', source: 'inventory', index: i });
                       }}
-                      style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                      style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', color: die.element === 'none' ? '#fff' : getElementColor(die.element), cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
                     >
-                      {die}
+                      {die.type}
                     </div>
                   );
                 })}
@@ -1014,9 +1063,9 @@ export default function GamePage() {
                           e.stopPropagation();
                           setSelectedItem(isSelected ? null : { type: 'die', source: 'stash', index: i });
                         }}
-                        style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                        style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', color: die.element === 'none' ? '#fff' : getElementColor(die.element), display: 'inline-block' }}
                       >
-                        {die}
+                        {die.type}
                       </div>
                     );
                   })}
@@ -1084,9 +1133,9 @@ export default function GamePage() {
                              e.stopPropagation();
                              setSelectedItem(isSelected ? null : { type: 'die', source: 'pending', index: idx });
                            }}
-                           style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', display: 'inline-block' }}
+                           style={{ padding: '2px 4px', border: isSelected ? '2px solid #ffeb3b' : '1px solid #555', borderRadius: '4px', background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '0.75rem', color: die.element === 'none' ? '#fff' : getElementColor(die.element), display: 'inline-block' }}
                          >
-                           {die}
+                           {die.type}
                          </div>
                        );
                      })}
@@ -1131,6 +1180,18 @@ export default function GamePage() {
               [{opt.key}] {opt.label}
             </button>
           ))}
+        </div>
+      )}
+
+      {isMenuOpen && (
+        <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.8)', zIndex: 1000, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
+          <div style={{ background: '#222', padding: '24px', borderRadius: '8px', border: '1px solid #444', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: '200px' }}>
+             <h2 style={{ margin: 0, textAlign: 'center' }}>Menu</h2>
+             <button onClick={loadGame} style={{ padding: '8px', background: '#333', color: 'white', border: '1px solid #555', cursor: 'pointer' }}>Load Game</button>
+             <button onClick={() => { saveGame(); setIsMenuOpen(false); }} style={{ padding: '8px', background: '#333', color: 'white', border: '1px solid #555', cursor: 'pointer' }}>Save Game</button>
+             <button onClick={newGame} style={{ padding: '8px', background: '#333', color: 'white', border: '1px solid #555', cursor: 'pointer' }}>New Game</button>
+             <button onClick={() => setIsMenuOpen(false)} style={{ padding: '8px', background: 'transparent', color: '#aaa', border: '1px solid #444', cursor: 'pointer' }}>Close</button>
+          </div>
         </div>
       )}
     </div>

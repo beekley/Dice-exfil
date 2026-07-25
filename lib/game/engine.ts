@@ -1,5 +1,7 @@
-import { GameState, DieType, Equipment, Rarity, EquipmentSlot } from './types';
-import lootParams from './loot-table.json';
+import { GameState, DieType, Equipment, Rarity, EquipmentSlot, Die, ElementType } from './types';
+import { DICE_DATA, generateRandomElement } from './data/dice';
+import { MONSTER_DATA } from './data/monsters';
+import { LOOT_DATA } from './data/loot';
 
 export function rollDice(max: number): number {
   return Math.floor(Math.random() * max) + 1;
@@ -36,14 +38,21 @@ export function addLog(state: GameState, message: string) {
   }
 }
 
-export const enemiesByRoom = (roomNum: number) => {
-  if (roomNum < 3) {
-    return { name: 'Goblin', maxHp: 6, minDamage: 1, maxDamage: 3 };
-  } else if (roomNum < 6) {
-    return { name: 'Orc', maxHp: 15, minDamage: 2, maxDamage: 5 };
-  } else {
-    return { name: 'Troll', maxHp: 25, minDamage: 4, maxDamage: 8 };
+
+function getWeightedRandom<T extends { weight: number }>(items: T[]): T {
+  const totalWeight = items.reduce((sum, item) => sum + item.weight, 0);
+  let random = Math.random() * totalWeight;
+  for (const item of items) {
+    if (random < item.weight) return item;
+    random -= item.weight;
   }
+  return items[0];
+}
+
+export const enemiesByRoom = (roomNum: number) => {
+  const availableMonsters = MONSTER_DATA.filter(m => m.minRoom <= roomNum);
+  const monster = getWeightedRandom(availableMonsters);
+  return { name: monster.name, maxHp: monster.maxHp, minDamage: monster.minDamage, maxDamage: monster.maxDamage };
 };
 
 export function enterRaid(state: GameState) {
@@ -65,7 +74,7 @@ export function enterRaid(state: GameState) {
   addLog(state, `You enter room ${state.roomNum}. A ${state.enemy.name} approaches!`);
 }
 
-export function attackEnemy(state: GameState, attacks: {die: DieType, damage: number}[]) {
+export function attackEnemy(state: GameState, attacks: {die: Die, damage: number}[]) {
   if (state.phase !== 'RAID_BATTLE' || !state.enemy) return;
   
   state.playerDamageTaken = null;
@@ -74,9 +83,23 @@ export function attackEnemy(state: GameState, attacks: {die: DieType, damage: nu
   let totalEnemyDamage = 0;
 
   for (const {die, damage} of attacks) {
-    addLog(state, `You rolled a ${die} for ${damage} damage!`);
-    state.enemy.hp -= damage;
-    totalEnemyDamage += damage;
+    let actualDamage = damage;
+    let effectStr = '';
+    
+    if (die.element !== 'none') {
+      if (state.enemy.weakness === die.element) {
+        actualDamage *= 2;
+        effectStr = ' (Weakness! 2x DMG)';
+      } else if (state.enemy.resistance === die.element) {
+        actualDamage = Math.max(1, Math.floor(actualDamage / 2));
+        effectStr = ' (Resisted! 0.5x DMG)';
+      }
+    }
+
+    const elemStr = die.element !== 'none' ? ` (${die.element})` : '';
+    addLog(state, `You rolled a ${die.type}${elemStr} for ${actualDamage} damage!${effectStr}`);
+    state.enemy.hp -= actualDamage;
+    totalEnemyDamage += actualDamage;
     
     if (state.enemy.hp <= 0) break;
   }
@@ -106,7 +129,7 @@ export function attackEnemy(state: GameState, attacks: {die: DieType, damage: nu
 
 export function drinkPotion(state: GameState, healAmount: number, equipmentSource: 'hands' | 'belt') {
   const item = equipmentSource === 'hands' ? state.equippedHands : state.equippedBelt;
-  if (!item || item.itemType !== 'potion' || !item.slots[0].slotted) {
+  if (!item || item.itemType !== 'potion' || !item.slots.some(s => s.slotted)) {
     addLog(state, `Your flask is empty.`);
     return;
   }
@@ -127,7 +150,9 @@ export function drinkPotion(state: GameState, healAmount: number, equipmentSourc
 
   const oldHp = state.hp;
   state.hp = Math.min(state.maxHp, state.hp + healAmount);
-  item.slots[0].slotted = null; // consume die
+  for (const slot of item.slots) {
+    slot.slotted = null; // consume all dice
+  }
   
   const healed = state.hp - oldHp;
   addLog(state, `You drank the potion and healed for ${healed} HP!`);
@@ -135,35 +160,30 @@ export function drinkPotion(state: GameState, healAmount: number, equipmentSourc
 
 export function generateLoot(state: GameState) {
   const rand = Math.random();
-  const dtypes: DieType[] = ['d6', 'd8', 'd10', 'd12', 'd20'];
   
   // Clear any old pending loot conceptually
   state.pendingLootDice = [];
   state.pendingLootItems = [];
 
   // Loot some dice
-  const type = dtypes[Math.floor(Math.random() * Math.min(dtypes.length, Math.ceil(state.roomNum / 2)))];
   const count = Math.floor(Math.random() * 2) + 1;
   for (let i = 0; i < count; i++) {
-    if (state.enemy?.name === 'Orc' && Math.random() < 0.3) {
-      state.pendingLootDice.push('d6+1');
-      addLog(state, `Loot dropped: 1x d6+1`);
-    } else {
-      state.pendingLootDice.push(type);
-      addLog(state, `Loot dropped: 1x ${type}`);
-    }
+    const diceData = getWeightedRandom(DICE_DATA);
+    const newDie: Die = { type: diceData.type, element: generateRandomElement() };
+    state.pendingLootDice.push(newDie);
+    const elementStr = newDie.element !== 'none' ? ` (${newDie.element})` : '';
+    addLog(state, `Loot dropped: 1x ${newDie.type}${elementStr}`);
   }
 
   // Maybe loot a item
   if (rand < (0.2 + state.roomNum * 0.05)) {
-    const rawItems = lootParams.items;
-    const itemTemplate = rawItems[Math.floor(Math.random() * Math.min(rawItems.length, Math.ceil(state.roomNum / 3) + 1))];
+    const itemTemplate = getWeightedRandom(LOOT_DATA);
     const newEquipment: Equipment = { 
        id: 'item_' + Date.now() + Math.floor(Math.random() * 1000),
-       itemType: itemTemplate.name.toLowerCase().includes('potion') || itemTemplate.name.toLowerCase().includes('flask') ? 'potion' : 'weapon',
+       itemType: itemTemplate.itemType,
        name: itemTemplate.name,
-       slots: itemTemplate.slots.map(s => ({ type: s === null ? 'Any' : s, slotted: null })) as any,
-       rarity: itemTemplate.rarity as Rarity
+       slots: itemTemplate.slots.map((s) => ({ type: s === null ? 'Any' : s, slotted: null })) as any,
+       rarity: itemTemplate.rarity
     };
     state.pendingLootItems.push(newEquipment);
     addLog(state, `Loot dropped: [${newEquipment.rarity}] ${newEquipment.name}`);
@@ -215,8 +235,8 @@ export function slotDie(
     if (!sourceSlot || !sourceSlot.slotted) return;
     
     const die = sourceSlot.slotted;
-    if (targetSlot.type !== 'Any' && targetSlot.type !== die && !(targetSlot.type === 'd6' && die === 'd6+1')) {
-      addLog(state, `Cannot slot a ${die} into a ${targetSlot.type} slot.`);
+    if (targetSlot.type !== 'Any' && targetSlot.type !== die.type && !(targetSlot.type === 'd6' && die.type === 'd6+1')) {
+      addLog(state, `Cannot slot a ${die.type} into a ${targetSlot.type} slot.`);
       return;
     }
     
@@ -239,8 +259,8 @@ export function slotDie(
     }
 
     if (targetSlotted) {
-      if (sourceSlot.type !== 'Any' && sourceSlot.type !== targetSlotted && !(sourceSlot.type === 'd6' && targetSlotted === 'd6+1')) {
-        addLog(state, `Cannot swap, ${targetSlotted} doesn't fit in ${sourceSlot.type} slot.`);
+      if (sourceSlot.type !== 'Any' && sourceSlot.type !== targetSlotted.type && !(sourceSlot.type === 'd6' && targetSlotted.type === 'd6+1')) {
+        addLog(state, `Cannot swap, ${targetSlotted.type} doesn't fit in ${sourceSlot.type} slot.`);
         return;
       }
     }
@@ -266,8 +286,8 @@ export function slotDie(
      return;
   }
   
-  if (targetSlot.type !== 'Any' && targetSlot.type !== die && !(targetSlot.type === 'd6' && die === 'd6+1')) {
-    addLog(state, `Cannot slot a ${die} into a ${targetSlot.type} slot.`);
+  if (targetSlot.type !== 'Any' && targetSlot.type !== die.type && !(targetSlot.type === 'd6' && die.type === 'd6+1')) {
+    addLog(state, `Cannot slot a ${die.type} into a ${targetSlot.type} slot.`);
     return;
   }
   
@@ -281,36 +301,9 @@ export function slotDie(
   targetEquipment.slots[slotIndex].slotted = die;
   
   if (oldSlotted) {
-    addLog(state, `Swapped ${die} with ${oldSlotted}.`);
+    addLog(state, `Swapped ${die.type} with ${oldSlotted.type}.`);
   } else {
-    addLog(state, `You slotted a ${die} into your ${targetEquipmentName}.`);
-  }
-}
-
-export function takeDie(state: GameState, dieIndex: number) {
-  if (state.phase !== 'RAID_ROOM_END') return;
-  if (getInventoryWeight(state) + ITEM_WEIGHTS.die > MAX_WEIGHT) {
-     addLog(state, 'Inventory is too heavy!');
-     return;
-  }
-  if (dieIndex >= 0 && dieIndex < state.pendingLootDice.length) {
-     const die = state.pendingLootDice.splice(dieIndex, 1)[0];
-     state.inventoryDice.push(die);
-     addLog(state, `You put a ${die} in your inventory.`);
-  }
-}
-
-export function takeItems(state: GameState) {
-  if (state.phase !== 'RAID_ROOM_END') return;
-  
-  for (let i = state.pendingLootItems.length - 1; i >= 0; i--) {
-     if (getInventoryWeight(state) + ITEM_WEIGHTS.item > MAX_WEIGHT) {
-        addLog(state, 'Inventory is too heavy!');
-        break;
-     }
-     const st = state.pendingLootItems.splice(i, 1)[0];
-     state.inventoryItems.push(st);
-     addLog(state, `You picked up ${st.name}.`);
+    addLog(state, `You slotted a ${die.type} into your ${targetEquipmentName}.`);
   }
 }
 
@@ -334,7 +327,7 @@ export function takeAllLoot(state: GameState) {
      }
      const die = state.pendingLootDice.splice(i, 1)[0];
      state.inventoryDice.push(die);
-     addLog(state, `You put a ${die} in your inventory.`);
+     addLog(state, `You put a ${die.type} in your inventory.`);
   }
 }
 
@@ -483,7 +476,7 @@ function ensureNoviceEquipment(state: GameState) {
       id: 'novice_staff_' + Date.now(),
       itemType: 'weapon',
       name: 'Novice Staff',
-      slots: [{ type: 'd6', slotted: 'd6' }],
+      slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
       rarity: 'Common'
     });
     addLog(state, 'A Novice Staff with a slotted d6 has been added to your stash.');
