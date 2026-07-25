@@ -182,7 +182,7 @@ export function generateLoot(state: GameState) {
        id: 'item_' + Date.now() + Math.floor(Math.random() * 1000),
        itemType: itemTemplate.itemType,
        name: itemTemplate.name,
-       slots: itemTemplate.slots.map((s) => ({ type: s === null ? 'Any' : s, slotted: null })) as any,
+       slots: itemTemplate.slots.map((s): EquipmentSlot => ({ type: s === null ? 'Any' : s, slotted: null })),
        rarity: itemTemplate.rarity
     };
     state.pendingLootItems.push(newEquipment);
