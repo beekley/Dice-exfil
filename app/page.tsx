@@ -39,22 +39,51 @@ export default function GamePage() {
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<'character' | 'stash' | 'encounter'>('character');
+
   const processedDiceRef = useRef<number | null>(null);
 
-  // Clear damage splash notification
+  // Auto-switch tabs based on game phase transitions
   useEffect(() => {
-    if (state.playerDamageTaken !== null || state.enemyDamageTaken !== null) {
+    if (state.phase === 'STASH' && activeTab === 'encounter') {
+      setActiveTab('stash');
+    } else if (
+      (state.phase === 'RAID_BATTLE' ||
+        state.phase === 'RAID_ROOM_END' ||
+        state.phase === 'EXTRACTED') &&
+      activeTab === 'stash'
+    ) {
+      setActiveTab('encounter');
+    }
+  }, [state.phase, activeTab]);
+
+  // Clear damage/heal splash notification
+  useEffect(() => {
+    if (
+      state.playerDamageTaken !== null ||
+      state.enemyDamageTaken !== null ||
+      state.playerHealAmount !== null
+    ) {
       const timer = setTimeout(() => {
         setState((prev) => {
-          if (prev.playerDamageTaken === null && prev.enemyDamageTaken === null) {
+          if (
+            prev.playerDamageTaken === null &&
+            prev.enemyDamageTaken === null &&
+            prev.playerHealAmount === null
+          ) {
             return prev;
           }
-          return { ...prev, playerDamageTaken: null, enemyDamageTaken: null };
+          return {
+            ...prev,
+            playerDamageTaken: null,
+            enemyDamageTaken: null,
+            playerHealAmount: null,
+          };
         });
       }, 1500);
       return () => clearTimeout(timer);
     }
-  }, [state.playerDamageTaken, state.enemyDamageTaken]);
+  }, [state.playerDamageTaken, state.enemyDamageTaken, state.playerHealAmount]);
 
   // Execute dice results when landing animations complete
   useEffect(() => {
@@ -410,7 +439,7 @@ export default function GamePage() {
   return (
     <div
       style={{
-        fontFamily: 'monospace',
+        fontFamily: "'Courier Prime', 'IBM Plex Mono', Courier, monospace",
         height: '100dvh',
         width: '100vw',
         display: 'flex',
@@ -420,8 +449,8 @@ export default function GamePage() {
         touchAction: state.phase === 'RAID_BATTLE' ? 'none' : 'auto',
         userSelect: activeDice.length > 0 ? 'none' : 'auto',
         WebkitUserSelect: activeDice.length > 0 ? 'none' : 'auto',
-        color: 'white',
-        background: '#111',
+        color: '#1f1e1b',
+        background: '#18181b',
       }}
     >
       {activeDice.map((die) => (
@@ -437,75 +466,90 @@ export default function GamePage() {
         />
       ))}
 
-      {/* Header */}
-      <div
-        style={{
-          padding: '8px',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          borderBottom: '1px solid #444',
-          fontSize: '1rem',
-          flexShrink: 0,
-          fontWeight: 'bold',
-        }}
-      >
+      {/* Paper Folder Tabs Bar (including MENU button) */}
+      <div className="paper-tab-bar">
         <button
           onClick={() => setIsMenuOpen(true)}
+          className="paper-tab paper-tab-menu"
+        >
+          MENU
+        </button>
+
+        <button
+          onClick={() => setActiveTab('character')}
+          className={`paper-tab ${activeTab === 'character' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+        >
+          CHARACTER
+        </button>
+
+        <button
+          onClick={() => {
+            if (state.phase !== 'RAID_BATTLE' && state.phase !== 'RAID_ROOM_END' && state.phase !== 'EXTRACTED') {
+              setActiveTab('stash');
+            }
+          }}
+          disabled={state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED'}
+          className={`paper-tab ${activeTab === 'stash' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
           style={{
-            background: 'transparent',
-            color: 'white',
-            border: '1px solid #555',
-            padding: '4px 8px',
-            borderRadius: '4px',
-            cursor: 'pointer',
+            cursor: (state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED') ? 'not-allowed' : 'pointer',
+            opacity: (state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED') ? 0.4 : 1,
           }}
         >
-          Menu
+          STASH
         </button>
-        <div>
-          === Phase: {state.phase} ==={' '}
-          {state.phase === 'RAID_BATTLE' ? `(Room ${state.roomNum})` : ''}
-        </div>
-        <div style={{ width: '50px' }}></div>
+
+        <button
+          onClick={() => {
+            if (state.phase !== 'STASH') {
+              setActiveTab('encounter');
+            }
+          }}
+          disabled={state.phase === 'STASH'}
+          className={`paper-tab ${activeTab === 'encounter' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+          style={{
+            cursor: state.phase !== 'STASH' ? 'pointer' : 'not-allowed',
+            opacity: state.phase === 'STASH' ? 0.4 : 1,
+          }}
+        >
+          ENCOUNTER
+        </button>
       </div>
 
-      {/* Main Viewport Split */}
+      {/* Main Viewport Container (Renders exactly ONE active sheet seamless with tabs) */}
       <div
         style={{
           flex: 1,
           display: 'flex',
-          flexDirection: 'row',
+          flexDirection: 'column',
           overflow: 'hidden',
+          padding: 0,
+          boxSizing: 'border-box',
+          minHeight: 0,
+          position: 'relative',
+          zIndex: 5,
         }}
       >
-        {/* Left Side: PLAYER */}
-        <PlayerPanel
-          state={state}
-          selectedItem={selectedItem}
-          setSelectedItem={setSelectedItem}
-          doAction={doAction}
-        />
+        {activeTab === 'character' && (
+          <PlayerPanel
+            state={state}
+            selectedItem={selectedItem}
+            setSelectedItem={setSelectedItem}
+            doAction={doAction}
+          />
+        )}
 
-        {/* Right Side: STASH / RAID / EXTRACT */}
-        <div
-          style={{
-            flex: 1,
-            padding: '12px',
-            display: 'flex',
-            flexDirection: 'column',
-            overflowY: 'auto',
-          }}
-        >
-          {state.phase === 'EXTRACTED' ? (
+        {activeTab === 'stash' && (
+          <StashPanel
+            state={state}
+            selectedItem={selectedItem}
+            setSelectedItem={setSelectedItem}
+            doAction={doAction}
+          />
+        )}
+
+        {activeTab === 'encounter' && (
+          state.phase === 'EXTRACTED' ? (
             <ExtractedPanel state={state} />
-          ) : state.phase === 'STASH' ? (
-            <StashPanel
-              state={state}
-              selectedItem={selectedItem}
-              setSelectedItem={setSelectedItem}
-              doAction={doAction}
-            />
           ) : (
             <EnemyPanel
               state={state}
@@ -513,23 +557,23 @@ export default function GamePage() {
               setSelectedItem={setSelectedItem}
               doAction={doAction}
             />
-          )}
-        </div>
+          )
+        )}
       </div>
 
-      {/* Action Bar */}
+      {/* Action Bar (Printed Slips Style) */}
       {options.length > 0 && (
         <div
           style={{
-            padding: '12px',
+            padding: '8px',
             display: 'flex',
             justifyContent: 'center',
-            gap: '12px',
+            gap: '8px',
             flexWrap: 'wrap',
             zIndex: 200,
             position: 'relative',
-            background: 'transparent',
-            borderTop: '1px solid #444',
+            background: '#0d0d0f',
+            borderTop: '2px solid #2c2825',
             userSelect: 'none',
             flexShrink: 0,
           }}
@@ -538,17 +582,7 @@ export default function GamePage() {
             <button
               key={opt.key}
               onClick={opt.action}
-              style={{
-                padding: '8px 16px',
-                fontSize: '0.85rem',
-                cursor: 'pointer',
-                border: '1px solid white',
-                borderRadius: '4px',
-                background: 'rgba(0, 0, 0, 0.5)',
-                color: 'white',
-                fontWeight: 'bold',
-                fontFamily: 'inherit',
-              }}
+              className="paper-button"
             >
               [{opt.key}] {opt.label}
             </button>

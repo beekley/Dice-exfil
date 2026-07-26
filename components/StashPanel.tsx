@@ -20,8 +20,15 @@ export function StashPanel({
 }: StashPanelProps) {
   return (
     <div
+      className="paper-sheet"
       style={{
         flex: 1,
+        padding: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        boxSizing: 'border-box',
+        overflowY: 'auto',
         cursor: selectedItem && selectedItem.source !== 'stash' ? 'pointer' : 'default',
       }}
       onDragOver={(e) => {
@@ -133,33 +140,32 @@ export function StashPanel({
       }}
     >
       <div
+        className="paper-sheet-header"
         style={{
-          fontSize: '1.25rem',
+          fontSize: '1.15rem',
           fontWeight: 'bold',
-          marginBottom: '8px',
+          marginBottom: '10px',
           textAlign: 'center',
-          color: '#ffb',
+          paddingBottom: '4px',
+          color: '#1f1e1b',
         }}
       >
-        STASH
+        STASH MANIFEST
       </div>
-      <div style={{ fontSize: '0.85rem' }}>
-        <div
-          style={{
-            color: '#aaa',
-            marginBottom: '4px',
-            textTransform: 'uppercase',
-            fontSize: '0.75rem',
-          }}
-        >
-          Stored Items
+      <div style={{ fontSize: '0.8rem', flex: 1, display: 'flex', flexDirection: 'column' }}>
+        <div className="paper-label">
+          [STORED ITEMS & DICE]
         </div>
         <div
+          className="paper-inset"
           style={{
             display: 'flex',
-            gap: '4px',
+            gap: '6px',
             flexWrap: 'wrap',
-            marginBottom: '16px',
+            padding: '8px',
+            flex: 1,
+            alignContent: 'flex-start',
+            overflowY: 'auto',
           }}
         >
           {state.stashItems.map((item, i) => (
@@ -197,18 +203,10 @@ export function StashPanel({
                     isSelected ? null : { type: 'die', source: 'stash', index: i }
                   );
                 }}
+                className={`paper-die-chip ${isSelected ? 'paper-die-chip-selected' : ''}`}
                 style={{
-                  padding: '2px 4px',
-                  border: isSelected ? '2px solid #ffeb3b' : '1px solid #555',
-                  borderRadius: '4px',
-                  background: isSelected
-                    ? 'rgba(255,235,59,0.2)'
-                    : 'rgba(255,255,255,0.1)',
-                  cursor: 'pointer',
-                  fontSize: '0.75rem',
                   color:
-                    die.element === 'none' ? '#fff' : getElementColor(die.element),
-                  display: 'inline-block',
+                    die.element === 'none' ? 'var(--paper-accent-gold)' : getElementColor(die.element),
                 }}
               >
                 {die.type}
@@ -216,7 +214,9 @@ export function StashPanel({
             );
           })}
           {state.stashItems.length === 0 && state.stashDice.length === 0 && (
-            <div style={{ color: '#555', width: '100%' }}>Empty</div>
+            <div style={{ color: '#7a7365', width: '100%', textAlign: 'center', padding: '20px 0' }}>
+              Stash is empty
+            </div>
           )}
         </div>
       </div>

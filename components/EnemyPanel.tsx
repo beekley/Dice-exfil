@@ -20,87 +20,79 @@ export function EnemyPanel({
 }: EnemyPanelProps) {
   const enemy = state.enemy;
   const hasLoot =
-    state.pendingLootDice.length > 0 || state.pendingLootItems.length > 0;
+    state.phase === 'RAID_ROOM_END' &&
+    (state.pendingLootDice.length > 0 || state.pendingLootItems.length > 0);
 
   return (
-    <>
+    <div
+      className="paper-sheet"
+      style={{
+        flex: 1,
+        padding: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        boxSizing: 'border-box',
+        overflowY: 'auto',
+      }}
+    >
+      <div
+        className="paper-sheet-header"
+        style={{
+          fontSize: '1.15rem',
+          fontWeight: 'bold',
+          marginBottom: '10px',
+          textAlign: 'center',
+          paddingBottom: '4px',
+          color: '#1f1e1b',
+        }}
+      >
+        ENCOUNTER SHEET
+      </div>
+
       <div
         style={{
-          fontSize: '1.25rem',
+          fontSize: '1.1rem',
           fontWeight: 'bold',
           marginBottom: '8px',
           textAlign: 'center',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
-          color: '#f44336',
+          color: '#9e2a2b',
         }}
       >
-        {enemy ? enemy.name : 'ENEMY'}
+        {enemy ? enemy.name : 'NO ENEMY DETECTED'}
       </div>
 
       {enemy ? (
-        <div style={{ marginBottom: '16px' }}>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              marginBottom: '4px',
-              fontWeight: 'bold',
-            }}
-          >
-            <span>HP</span>
-            <span>
-              {enemy.hp}/{enemy.maxHp}
-            </span>
+        <div style={{ marginBottom: '12px' }}>
+          <div className="paper-label" style={{ fontSize: '0.8rem', color: '#1f1e1b' }}>
+            <span>ENEMY HP</span>
+            <div>
+              <span>
+                {enemy.hp} / {enemy.maxHp}
+              </span>
+              {state.enemyDamageTaken !== null && state.enemyDamageTaken > 0 && (
+                <span style={{ color: 'var(--paper-accent-red)', fontWeight: 'bold', marginLeft: '6px', fontSize: '0.85rem' }}>
+                  -{state.enemyDamageTaken}
+                </span>
+              )}
+            </div>
           </div>
-          <div
-            style={{
-              height: '32px',
-              background: '#333',
-              border: '2px solid #555',
-              borderRadius: '4px',
-              overflow: 'hidden',
-              position: 'relative',
-            }}
-          >
+          <div className="paper-progress-container">
             <div
               style={{
                 width: `${Math.max(0, (enemy.hp / enemy.maxHp) * 100)}%`,
                 height: '100%',
-                background: '#f44336',
-                transition: 'width 0.3s',
+                background: 'var(--paper-accent-red)',
               }}
             />
-            {state.enemyDamageTaken !== null && state.enemyDamageTaken > 0 && (
-              <div
-                style={{
-                  position: 'absolute',
-                  top: 0,
-                  left: '8px',
-                  bottom: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  color: 'white',
-                  fontWeight: 'bold',
-                  textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
-                  fontSize: '1.25rem',
-                }}
-              >
-                -{state.enemyDamageTaken}
-              </div>
-            )}
           </div>
 
-          <div style={{ fontSize: '0.85rem', marginTop: '8px' }}>
-            <div
-              style={{
-                color: '#aaa',
-                fontSize: '0.75rem',
-                textTransform: 'uppercase',
-              }}
-            >
-              Atk Dmg: {enemy.minDamage} - {enemy.maxDamage}
+          <div style={{ fontSize: '0.8rem', marginTop: '6px' }}>
+            <div className="paper-label">
+              ATTACK DAMAGE: {enemy.minDamage} - {enemy.maxDamage} HP
             </div>
           </div>
         </div>
@@ -108,50 +100,33 @@ export function EnemyPanel({
         <div
           style={{
             textAlign: 'center',
-            marginTop: '16px',
-            color: '#aaa',
+            marginTop: '12px',
+            color: 'var(--paper-border-muted)',
             fontSize: '0.85rem',
+            fontStyle: 'italic',
           }}
         >
-          Enemy Defeated
+          -- Room Clear / No Hostiles --
         </div>
       )}
 
       {hasLoot && (
         <div
+          className="paper-inset"
           style={{
-            marginTop: '16px',
-            fontSize: '0.85rem',
-            background: 'rgba(255, 255, 255, 0.05)',
+            marginTop: '12px',
+            fontSize: '0.8rem',
             padding: '8px',
-            borderRadius: '4px',
-            border: '1px solid rgba(255, 255, 255, 0.1)',
+            flex: 1,
           }}
         >
-          <div
-            style={{
-              fontWeight: 'bold',
-              color: '#fff',
-              marginBottom: '8px',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span>LOOT</span>
+          <div className="paper-label" style={{ marginBottom: '8px' }}>
+            <span>[DISCOVERED LOOT]</span>
             <button
               onClick={() => doAction(takeAllLoot)}
-              style={{
-                padding: '2px 8px',
-                fontSize: '0.75rem',
-                background: '#333',
-                border: '1px solid #555',
-                borderRadius: '4px',
-                cursor: 'pointer',
-                color: '#fff',
-              }}
+              className="paper-button-small"
             >
-              Take All
+              Take All Loot
             </button>
           </div>
           <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
@@ -190,18 +165,10 @@ export function EnemyPanel({
                       isSelected ? null : { type: 'die', source: 'pending', index: idx }
                     );
                   }}
+                  className={`paper-die-chip ${isSelected ? 'paper-die-chip-selected' : ''}`}
                   style={{
-                    padding: '2px 4px',
-                    border: isSelected ? '2px solid #ffeb3b' : '1px solid #555',
-                    borderRadius: '4px',
-                    background: isSelected
-                      ? 'rgba(255,235,59,0.2)'
-                      : 'rgba(255,255,255,0.1)',
-                    cursor: 'pointer',
-                    fontSize: '0.75rem',
                     color:
-                      die.element === 'none' ? '#fff' : getElementColor(die.element),
-                    display: 'inline-block',
+                      die.element === 'none' ? 'var(--paper-accent-gold)' : getElementColor(die.element),
                   }}
                 >
                   {die.type}
@@ -211,6 +178,6 @@ export function EnemyPanel({
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

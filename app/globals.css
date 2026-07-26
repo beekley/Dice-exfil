@@ -1,1 +1,188 @@
+@import url('https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=IBM+Plex Mono:ital,wght@0,400;0,600;0,700;1,400&display=swap');
 @import "tailwindcss";
+
+:root {
+  --bg-desk: #18181b;
+  --paper-bg: #f6f3eb;
+  --paper-bg-alt: #faedd0;
+  --paper-ink: #1f1e1b;
+  --paper-ink-muted: #59554d;
+  --paper-border: #2c2825;
+  --paper-border-muted: #7a7365;
+  --paper-slot-bg: #ede8dc;
+  --paper-slot-border: #8c8375;
+  --paper-accent-red: #9e2a2b;
+  --paper-accent-green: #2b6e3b;
+  --paper-accent-blue: #1d4e89;
+  --paper-accent-gold: #a37213;
+}
+
+body {
+  background-color: var(--bg-desk);
+  color: var(--paper-ink);
+  font-family: 'Courier Prime', 'IBM Plex Mono', Courier, monospace;
+}
+
+/* Base sheet component */
+.paper-sheet {
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  border-top: 2px solid var(--paper-border);
+  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.02);
+  position: relative;
+  flex: 1;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+/* Header line under sheet titles */
+.paper-sheet-header {
+  font-size: 1.15rem;
+  font-weight: bold;
+  margin-bottom: 10px;
+  text-align: center;
+  padding-bottom: 4px;
+  color: var(--paper-ink);
+  border-bottom: 2px double var(--paper-border);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+/* Inset boxes inside sheets (slots, equipment, stats) */
+.paper-inset {
+  background-color: var(--paper-slot-bg);
+  border: 1px solid var(--paper-slot-border);
+  color: var(--paper-ink);
+  border-radius: 2px;
+}
+
+/* Section labels (e.g. [EQUIPMENT: HANDS], [PACK INVENTORY], etc.) */
+.paper-label {
+  color: var(--paper-ink-muted);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  font-weight: bold;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+/* Die chips in inventory, stash, loot */
+.paper-die-chip {
+  padding: 2px 6px;
+  border: 1px solid var(--paper-border-muted);
+  border-radius: 2px;
+  background-color: #ffffff;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: bold;
+  display: inline-block;
+  user-select: none;
+}
+
+.paper-die-chip-selected {
+  border: 2px solid var(--paper-accent-gold);
+  background-color: var(--paper-bg-alt);
+}
+
+/* Paper action buttons & small utility buttons */
+.paper-button {
+  padding: 6px 14px;
+  font-size: 0.8rem;
+  cursor: pointer;
+  border: 2px solid var(--paper-border);
+  border-radius: 2px;
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  font-weight: bold;
+  font-family: inherit;
+  box-shadow: 2px 2px 4px rgba(0, 0, 0, 0.4);
+}
+
+.paper-button-small {
+  padding: 2px 6px;
+  font-size: 0.65rem;
+  background-color: var(--paper-slot-bg);
+  border: 1px solid var(--paper-border-muted);
+  border-radius: 2px;
+  cursor: pointer;
+  color: var(--paper-ink);
+  font-weight: bold;
+}
+
+/* Folder Tabs */
+.paper-tab-bar {
+  background-color: var(--bg-desk);
+  padding: 4px 4px 0 4px;
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 10;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.paper-tab {
+  padding: 6px 10px;
+  font-size: 0.75rem;
+  font-weight: bold;
+  font-family: inherit;
+  cursor: pointer;
+  border: 2px solid var(--paper-border);
+  border-radius: 5px 5px 0 0;
+  margin-bottom: -2px;
+  position: relative;
+  text-align: center;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.paper-tab-active {
+  background-color: var(--paper-bg);
+  color: var(--paper-ink);
+  border-bottom: 2px solid var(--paper-bg);
+  z-index: 20;
+  box-shadow: 0 -2px 5px rgba(0, 0, 0, 0.15);
+}
+
+.paper-tab-inactive {
+  background-color: #3a3733;
+  color: #b5afa3;
+  border-bottom: 2px solid var(--paper-border);
+  z-index: 1;
+}
+
+.paper-tab-menu {
+  padding: 6px 8px;
+  background-color: #2b2926;
+  color: #f6f3eb;
+  border-bottom: 2px solid var(--paper-border);
+  margin-right: 6px;
+}
+
+/* Health Bar & Progress Bars */
+.paper-progress-container {
+  height: 24px;
+  background-color: var(--paper-slot-bg);
+  border: 1px solid var(--paper-border-muted);
+  border-radius: 2px;
+  overflow: hidden;
+  position: relative;
+}
+
+.paper-progress-container-small {
+  height: 6px;
+  background-color: var(--paper-slot-bg);
+  border: 1px solid var(--paper-border-muted);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+

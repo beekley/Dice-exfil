@@ -12,65 +12,78 @@ export function ExtractedPanel({ state }: ExtractedPanelProps) {
   const items = state.lastExtraction?.items || [];
 
   return (
-    <>
+    <div
+      className="paper-sheet"
+      style={{
+        flex: 1,
+        padding: '12px',
+        display: 'flex',
+        flexDirection: 'column',
+        height: '100%',
+        boxSizing: 'border-box',
+        overflowY: 'auto',
+      }}
+    >
       <div
+        className="paper-sheet-header"
         style={{
-          fontSize: '1.25rem',
+          fontSize: '1.15rem',
           fontWeight: 'bold',
-          marginBottom: '16px',
+          marginBottom: '12px',
           textAlign: 'center',
-          color: '#4caf50',
+          paddingBottom: '4px',
+          color: '#2b6e3b',
         }}
       >
-        RAID SUCCESSFUL
+        EXTRACTION SUCCESSFUL
       </div>
 
-      <div style={{ fontSize: '0.85rem' }}>
-        <div
-          style={{
-            color: '#aaa',
-            marginBottom: '8px',
-            textTransform: 'uppercase',
-            fontSize: '0.75rem',
-            borderBottom: '1px solid #444',
-            paddingBottom: '4px',
-          }}
-        >
-          Enemies Defeated
-        </div>
-        {enemies.length === 0 && (
-          <div style={{ color: '#555', marginBottom: '12px' }}>None</div>
-        )}
-        {enemies.map((e, i) => (
-          <div key={i} style={{ marginBottom: '4px' }}>
-            - {e}
-          </div>
-        ))}
-
-        <div
-          style={{
-            color: '#ffd700',
-            marginTop: '16px',
-            marginBottom: '8px',
-            textTransform: 'uppercase',
-            fontSize: '0.75rem',
-            borderBottom: '1px solid rgba(255, 215, 0, 0.3)',
-            paddingBottom: '4px',
-          }}
-        >
-          Loot Picked Up
-        </div>
-        {items.length === 0 && <div style={{ color: '#555' }}>None</div>}
-
-        {items.map((st, i) => (
+      <div style={{ fontSize: '0.8rem', flex: 1, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="paper-inset" style={{ padding: '8px' }}>
           <div
-            key={`st-${i}`}
-            style={{ color: getRarityColor(st.rarity), marginBottom: '4px' }}
+            className="paper-label"
+            style={{
+              borderBottom: '1px solid var(--paper-slot-border)',
+              paddingBottom: '2px',
+              marginBottom: '6px',
+            }}
           >
-            - {st.name}
+            [ENEMIES DEFEATED]
           </div>
-        ))}
+          {enemies.length === 0 && (
+            <div style={{ color: 'var(--paper-border-muted)', fontStyle: 'italic' }}>None</div>
+          )}
+          {enemies.map((e, i) => (
+            <div key={i} style={{ marginBottom: '2px', color: 'var(--paper-ink)' }}>
+              - {e}
+            </div>
+          ))}
+        </div>
+
+        <div className="paper-inset" style={{ padding: '8px', flex: 1 }}>
+          <div
+            className="paper-label"
+            style={{
+              color: 'var(--paper-accent-gold)',
+              borderBottom: '1px solid var(--paper-slot-border)',
+              paddingBottom: '2px',
+              marginBottom: '6px',
+            }}
+          >
+            [SECURED LOOT]
+          </div>
+          {items.length === 0 && <div style={{ color: 'var(--paper-border-muted)', fontStyle: 'italic' }}>None</div>}
+
+          {items.map((st, i) => (
+            <div
+              key={`st-${i}`}
+              style={{ color: getRarityColor(st.rarity), marginBottom: '2px', fontWeight: 'bold' }}
+            >
+              - {st.name}
+            </div>
+          ))}
+        </div>
       </div>
-    </>
+    </div>
   );
 }

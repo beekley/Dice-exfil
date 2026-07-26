@@ -155,6 +155,8 @@ export function drinkPotion(state: GameState, healAmount: number, equipmentSourc
   }
   
   const healed = state.hp - oldHp;
+  state.playerHealAmount = healed > 0 ? healed : null;
+  state.playerDamageTaken = null;
   addLog(state, `You drank the potion and healed for ${healed} HP!`);
 }
 
@@ -427,7 +429,10 @@ export function nextRoom(state: GameState) {
   const enemyTpl = enemiesByRoom(state.roomNum);
   state.enemy = { ...enemyTpl, hp: enemyTpl.maxHp };
   state.playerDamageTaken = null;
+  state.playerHealAmount = null;
   state.enemyDamageTaken = null;
+  state.pendingLootItems = [];
+  state.pendingLootDice = [];
   state.logs = [];
   addLog(state, `You proceed deeper... You enter room ${state.roomNum}. A ${state.enemy.name} appears!`);
 }

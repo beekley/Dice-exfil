@@ -46,6 +46,7 @@ export interface GameState {
   maxHp: number;
   
   playerDamageTaken: number | null;
+  playerHealAmount: number | null;
   enemyDamageTaken: number | null;
   
   equippedHands: Equipment | null;
@@ -77,13 +78,18 @@ export const INITIAL_STATE: GameState = {
   hp: 20,
   maxHp: 20,
   playerDamageTaken: null,
+  playerHealAmount: null,
   enemyDamageTaken: null,
-  equippedHands: null,
+  equippedHands: {
+    id: 'item_novice',
+    itemType: 'weapon',
+    name: 'Novice Equipment',
+    slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
+    rarity: 'Common',
+  },
   equippedBelt: { id: 'flask_1', itemType: 'potion', name: 'Potion Flask', slots: [{ type: 'Any', slotted: null }], rarity: 'Common' },
-  stashItems: [
-    { id: 'item_novice', name: 'Novice Equipment', slots: [{ type: 'd6', slotted: null }], rarity: 'Common' }
-  ],
-  stashDice: [{ type: 'd6', element: 'none' }],
+  stashItems: [],
+  stashDice: [],
   inventoryItems: [],
   inventoryDice: [],
   roomNum: 0,

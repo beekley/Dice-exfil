@@ -97,106 +97,71 @@ export function PlayerPanel({
 
   return (
     <div
+      className="paper-sheet"
       style={{
         flex: 1,
-        borderRight: '1px solid #444',
         padding: '12px',
         display: 'flex',
         flexDirection: 'column',
         overflowY: 'auto',
+        height: '100%',
+        boxSizing: 'border-box',
       }}
     >
       <div
+        className="paper-sheet-header"
         style={{
-          fontSize: '1.25rem',
+          fontSize: '1.15rem',
           fontWeight: 'bold',
-          marginBottom: '8px',
+          marginBottom: '10px',
           textAlign: 'center',
+          paddingBottom: '4px',
+          color: '#1f1e1b',
         }}
       >
-        PLAYER
+        CHARACTER SHEET
       </div>
 
       {/* HP Bar */}
-      <div style={{ marginBottom: '16px' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            marginBottom: '4px',
-            fontWeight: 'bold',
-          }}
-        >
-          <span>HP</span>
-          <span>
-            {state.hp}/{state.maxHp}
-          </span>
+      <div style={{ marginBottom: '10px' }}>
+        <div className="paper-label" style={{ fontSize: '0.8rem', color: '#1f1e1b' }}>
+          <span>HEALTH (HP)</span>
+          <div>
+            <span>
+              {state.hp} / {state.maxHp}
+            </span>
+            {state.playerDamageTaken !== null && state.playerDamageTaken > 0 && (
+              <span style={{ color: 'var(--paper-accent-red)', fontWeight: 'bold', marginLeft: '6px', fontSize: '0.85rem' }}>
+                -{state.playerDamageTaken}
+              </span>
+            )}
+            {state.playerHealAmount !== null && state.playerHealAmount > 0 && (
+              <span style={{ color: 'var(--paper-accent-green)', fontWeight: 'bold', marginLeft: '6px', fontSize: '0.85rem' }}>
+                +{state.playerHealAmount}
+              </span>
+            )}
+          </div>
         </div>
-        <div
-          style={{
-            height: '32px',
-            background: '#333',
-            border: '2px solid #555',
-            borderRadius: '4px',
-            overflow: 'hidden',
-            position: 'relative',
-          }}
-        >
+        <div className="paper-progress-container">
           <div
             style={{
               width: `${Math.max(0, (state.hp / state.maxHp) * 100)}%`,
               height: '100%',
-              background: state.hp > state.maxHp * 0.3 ? '#4caf50' : '#f44336',
-              transition: 'width 0.3s',
+              background: state.hp > state.maxHp * 0.3 ? 'var(--paper-accent-green)' : 'var(--paper-accent-red)',
             }}
           />
-          {state.playerDamageTaken !== null && state.playerDamageTaken > 0 && (
-            <div
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: '8px',
-                bottom: 0,
-                display: 'flex',
-                alignItems: 'center',
-                color: '#ffaaaa',
-                fontWeight: 'bold',
-                textShadow: '1px 1px 0 #000, -1px -1px 0 #000',
-                fontSize: '1.25rem',
-              }}
-            >
-              -{state.playerDamageTaken}
-            </div>
-          )}
         </div>
       </div>
 
       {/* Carry Weight */}
-      <div style={{ marginBottom: '16px' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            marginBottom: '4px',
-            fontWeight: 'bold',
-            fontSize: '0.85rem',
-            color: '#aaa',
-          }}
-        >
-          <span>CARRY WEIGHT</span>
+      <div style={{ marginBottom: '12px' }}>
+        <div className="paper-label">
+          <span>CARRY CAPACITY</span>
           <span>
             {currentWeight.toFixed(1)} / {MAX_WEIGHT} kg
           </span>
         </div>
-        <div
-          style={{
-            height: '8px',
-            background: '#333',
-            border: '1px solid #555',
-            borderRadius: '4px',
-            overflow: 'hidden',
-          }}
-        >
+        <div className="paper-progress-container-small">
           <div
             style={{
               width: `${Math.min(
@@ -204,124 +169,121 @@ export function PlayerPanel({
                 Math.max(0, (currentWeight / MAX_WEIGHT) * 100)
               )}%`,
               height: '100%',
-              background: currentWeight > MAX_WEIGHT ? '#f44336' : '#2196f3',
-              transition: 'width 0.3s',
+              background: currentWeight > MAX_WEIGHT ? 'var(--paper-accent-red)' : 'var(--paper-accent-blue)',
             }}
           />
         </div>
       </div>
 
-      <div style={{ fontSize: '0.85rem' }}>
+      <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
         {/* Equipment: Hands */}
-        <div
-          style={{
-            color: '#aaa',
-            marginBottom: '2px',
-            textTransform: 'uppercase',
-            fontSize: '0.75rem',
-          }}
-        >
-          Equipment: Hands
-        </div>
-        <div
-          style={{
-            minHeight: '60px',
-            border: '1px dashed #444',
-            padding: '8px',
-            borderRadius: '4px',
-            marginBottom: '16px',
-            cursor:
-              selectedItem &&
-              selectedItem.type === 'item' &&
-              isStashOrExtracted
-                ? 'pointer'
-                : 'default',
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          onDrop={(e) => handleEquipDrop(e, 'hands')}
-          onClick={() => handleEquipClick('hands')}
-        >
-          {state.equippedHands ? (
-            <div style={{ marginBottom: '8px' }}>
-              <EquipmentCard
-                item={state.equippedHands}
-                source="hands"
-                index={0}
-                isEquipped={true}
-                doAction={doAction}
-                selectedItem={selectedItem}
-                setSelectedItem={setSelectedItem}
-              />
-            </div>
-          ) : (
-            <div style={{ color: '#555', textAlign: 'center', marginTop: '16px' }}>
-              Nothing equipped
-            </div>
-          )}
+        <div>
+          <div className="paper-label">
+            [EQUIPMENT: HANDS]
+          </div>
+          <div
+            className="paper-inset"
+            style={{
+              minHeight: '52px',
+              padding: '6px',
+              borderRadius: '2px',
+              cursor:
+                selectedItem &&
+                selectedItem.type === 'item' &&
+                isStashOrExtracted
+                  ? 'pointer'
+                  : 'default',
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => handleEquipDrop(e, 'hands')}
+            onClick={() => handleEquipClick('hands')}
+          >
+            {state.equippedHands ? (
+              <div>
+                <EquipmentCard
+                  item={state.equippedHands}
+                  source="hands"
+                  index={0}
+                  isEquipped={true}
+                  doAction={doAction}
+                  selectedItem={selectedItem}
+                  setSelectedItem={setSelectedItem}
+                />
+              </div>
+            ) : (
+              <div style={{ color: '#7a7365', textAlign: 'center', padding: '10px 0', fontSize: '0.75rem' }}>
+                -- Empty Hand Slot --
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Equipment: Belt */}
-        <div
-          style={{
-            color: '#aaa',
-            marginBottom: '2px',
-            textTransform: 'uppercase',
-            fontSize: '0.75rem',
-          }}
-        >
-          Equipment: Belt
-        </div>
-        <div
-          style={{
-            minHeight: '60px',
-            border: '1px dashed #444',
-            padding: '8px',
-            borderRadius: '4px',
-            marginBottom: '16px',
-            cursor:
-              selectedItem &&
-              selectedItem.type === 'item' &&
-              isStashOrExtracted
-                ? 'pointer'
-                : 'default',
-          }}
-          onDragOver={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-          onDrop={(e) => handleEquipDrop(e, 'belt')}
-          onClick={() => handleEquipClick('belt')}
-        >
-          {state.equippedBelt ? (
-            <div style={{ marginBottom: '8px' }}>
-              <EquipmentCard
-                item={state.equippedBelt}
-                source="belt"
-                index={0}
-                isEquipped={true}
-                doAction={doAction}
-                selectedItem={selectedItem}
-                setSelectedItem={setSelectedItem}
-              />
-            </div>
-          ) : (
-            <div style={{ color: '#555', textAlign: 'center', marginTop: '16px' }}>
-              Nothing equipped
-            </div>
-          )}
+        <div>
+          <div
+            style={{
+              color: '#59554d',
+              marginBottom: '2px',
+              textTransform: 'uppercase',
+              fontSize: '0.7rem',
+              fontWeight: 'bold',
+            }}
+          >
+            [EQUIPMENT: BELT]
+          </div>
+          <div
+            className="paper-inset"
+            style={{
+              minHeight: '52px',
+              padding: '6px',
+              borderRadius: '2px',
+              cursor:
+                selectedItem &&
+                selectedItem.type === 'item' &&
+                isStashOrExtracted
+                  ? 'pointer'
+                  : 'default',
+            }}
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onDrop={(e) => handleEquipDrop(e, 'belt')}
+            onClick={() => handleEquipClick('belt')}
+          >
+            {state.equippedBelt ? (
+              <div>
+                <EquipmentCard
+                  item={state.equippedBelt}
+                  source="belt"
+                  index={0}
+                  isEquipped={true}
+                  doAction={doAction}
+                  selectedItem={selectedItem}
+                  setSelectedItem={setSelectedItem}
+                />
+              </div>
+            ) : (
+              <div style={{ color: '#7a7365', textAlign: 'center', padding: '10px 0', fontSize: '0.75rem' }}>
+                -- Empty Belt Slot --
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Inventory Section */}
         <div
+          className="paper-inset"
           style={{
-            marginTop: '16px',
-            border: '1px dashed #444',
-            padding: '8px',
-            borderRadius: '4px',
-            minHeight: '100px',
+            padding: '6px',
+            borderRadius: '2px',
+            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            minHeight: '90px',
             cursor:
               selectedItem && selectedItem.source !== 'inventory'
                 ? 'pointer'
@@ -511,18 +473,8 @@ export function PlayerPanel({
             }
           }}
         >
-          <div
-            style={{
-              color: '#aaa',
-              marginBottom: '8px',
-              textTransform: 'uppercase',
-              fontSize: '0.75rem',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <span>Inventory</span>
+          <div className="paper-label" style={{ marginBottom: '6px' }}>
+            <span>[PACK INVENTORY]</span>
             {state.phase === 'STASH' &&
               (state.inventoryItems.length > 0 ||
                 state.inventoryDice.length > 0) && (
@@ -531,21 +483,13 @@ export function PlayerPanel({
                     e.stopPropagation();
                     doAction(moveAllToStash);
                   }}
-                  style={{
-                    padding: '2px 8px',
-                    fontSize: '0.75rem',
-                    background: '#333',
-                    border: '1px solid #555',
-                    borderRadius: '4px',
-                    cursor: 'pointer',
-                    color: '#fff',
-                  }}
+                  className="paper-button-small"
                 >
-                  Move all to stash
+                  Unload to Stash
                 </button>
               )}
           </div>
-          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', flex: 1 }}>
             {state.inventoryItems.map((st, i) => (
               <EquipmentCard
                 key={`inv-st-${i}`}
@@ -579,20 +523,12 @@ export function PlayerPanel({
                       isSelected ? null : { type: 'die', source: 'inventory', index: i }
                     );
                   }}
+                  className={`paper-die-chip ${isSelected ? 'paper-die-chip-selected' : ''}`}
                   style={{
-                    padding: '2px 4px',
-                    border: isSelected ? '2px solid #ffeb3b' : '1px solid #555',
-                    borderRadius: '4px',
-                    background: isSelected
-                      ? 'rgba(255,235,59,0.2)'
-                      : 'rgba(255,255,255,0.1)',
                     color:
                       die.element === 'none'
-                        ? '#fff'
+                        ? 'var(--paper-accent-gold)'
                         : getElementColor(die.element),
-                    cursor: 'pointer',
-                    fontSize: '0.75rem',
-                    display: 'inline-block',
                   }}
                 >
                   {die.type}
@@ -603,13 +539,14 @@ export function PlayerPanel({
               state.inventoryDice.length === 0 && (
                 <div
                   style={{
-                    color: '#555',
+                    color: '#7a7365',
                     width: '100%',
                     textAlign: 'center',
-                    marginTop: '16px',
+                    marginTop: '12px',
+                    fontSize: '0.75rem',
                   }}
                 >
-                  Empty
+                  Empty Pack
                 </div>
               )}
           </div>

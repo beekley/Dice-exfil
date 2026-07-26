@@ -33,9 +33,9 @@ describe('Game Engine - Weight Calculations', () => {
     ];
     state.inventoryDice = [{ type: 'd6', element: 'none' }];
     
-    // Weight = 1 inventory item (2.0) + 1 inventory die (0.1) + belt potion flask (2.0) = 4.1
+    // Weight = equipped Novice Equipment with slotted d6 (2.1) + belt potion flask (2.0) + 1 inventory item (2.0) + 1 inventory die (0.1) = 6.2
     const weight = getInventoryWeight(state);
-    expect(weight).toBeCloseTo(4.1);
+    expect(weight).toBeCloseTo(6.2);
   });
 });
 

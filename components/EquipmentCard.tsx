@@ -54,17 +54,19 @@ export function EquipmentCard({
         }
       }}
       style={{
-        padding: '8px',
-        border: isSelected ? '2px solid #ffeb3b' : '1px solid #555',
-        borderRadius: '4px',
-        background: isSelected ? 'rgba(255,235,59,0.2)' : 'rgba(255,255,255,0.1)',
+        padding: '6px 8px',
+        border: isSelected ? '2px solid #b45309' : '1px solid #7a7365',
+        borderRadius: '2px',
+        background: isSelected ? '#faedd0' : '#ede8dc',
+        color: '#1f1e1b',
         cursor: 'pointer',
         fontSize: '0.75rem',
         display: 'inline-block',
-        minWidth: '150px',
+        minWidth: '140px',
+        boxShadow: isSelected ? '0 0 4px rgba(180,83,9,0.4)' : 'none',
       }}
     >
-      <div style={{ color: getRarityColor(item.rarity), marginBottom: '8px' }}>
+      <div style={{ color: getRarityColor(item.rarity), marginBottom: '6px', fontWeight: 'bold' }}>
         {item.name}
       </div>
       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
@@ -137,10 +139,10 @@ export function EquipmentCard({
                 }
               }}
               style={{
-                padding: '4px 8px',
-                border: isSlotDieSelected ? '2px solid #ffeb3b' : '1px solid #555',
-                borderRadius: '4px',
-                background: 'rgba(255,255,255,0.05)',
+                padding: '2px 6px',
+                border: isSlotDieSelected ? '2px solid #b45309' : '1px dashed #8c8375',
+                borderRadius: '2px',
+                background: slot.slotted ? '#ffffff' : '#ede8dc',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
               }}
@@ -165,7 +167,7 @@ export function EquipmentCard({
                   style={{
                     color:
                       slot.slotted.element === 'none'
-                        ? '#ffd700'
+                        ? '#b45309'
                         : getElementColor(slot.slotted.element),
                     fontWeight: 'bold',
                   }}
@@ -173,7 +175,7 @@ export function EquipmentCard({
                   {slot.slotted.type}
                 </span>
               ) : (
-                <span style={{ color: '#555' }}>Empty</span>
+                <span style={{ color: '#7a7365' }}>Empty</span>
               )}
             </div>
           );
