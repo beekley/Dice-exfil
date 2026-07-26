@@ -46,7 +46,7 @@ export function GuidePanel() {
           <br/>
           Click <strong>[A] Attack</strong> to roll the dice equipped in your Hands. 
           <br/>
-          <em>Tip: Click a die while it is rolling to "Tap" it, guaranteeing a max roll! You can only do this once per attack.</em>
+          <em>Tip: Click a die while it is rolling to &quot;Tap&quot; it, guaranteeing a max roll! You can only do this once per attack.</em>
         </p>
 
         <h3 style={{ fontWeight: 'bold', textDecoration: 'underline', marginBottom: '4px' }}>3. Loot & Extraction</h3>

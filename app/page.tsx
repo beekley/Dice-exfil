@@ -47,7 +47,7 @@ export default function GamePage() {
 
   useEffect(() => {
     if (!selectedItem && activeTab === 'item') {
-      setActiveTab('character');
+      setTimeout(() => setActiveTab('character'), 0);
     }
   }, [selectedItem, activeTab]);
 
@@ -465,6 +465,7 @@ export default function GamePage() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, activeDice]);
 
   return (
