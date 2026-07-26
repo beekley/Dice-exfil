@@ -13,7 +13,7 @@ export function ExtractedPanel({ state }: ExtractedPanelProps) {
 
   return (
     <div
-      className="paper-sheet"
+      className="paper-sheet sheet-encounter"
       style={{
         flex: 1,
         padding: '12px',

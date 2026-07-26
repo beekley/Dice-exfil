@@ -3,6 +3,7 @@
 import { GridItem, GameState, Equipment, Die } from '@/lib/game/types';
 import { EquipmentCard, SelectedItem } from './EquipmentCard';
 import { getElementColor } from '@/lib/game/utils/colors';
+import { Dices } from 'lucide-react';
 
 interface GridItemCardProps {
   gridItem: GridItem;
@@ -55,16 +56,18 @@ export function GridItemCard({
         }}
         style={{
           width: '100%', height: '100%',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '2px',
           background: isSelected ? '#faedd0' : '#ede8dc',
           border: isSelected ? '2px solid #b45309' : '1px solid #7a7365',
           cursor: 'pointer',
           color: die.element === 'none' ? '#b45309' : getElementColor(die.element),
           fontWeight: 'bold',
-          boxSizing: 'border-box'
+          boxSizing: 'border-box',
+          fontSize: '0.7rem'
         }}
       >
-        {die.type}
+        <Dices size={12} />
+        <span>{die.type}</span>
       </div>
     );
   }

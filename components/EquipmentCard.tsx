@@ -3,6 +3,7 @@
 import { Equipment, GameState } from '@/lib/game/types';
 import { slotDie } from '@/lib/game/engine';
 import { getRarityColor, getElementColor } from '@/lib/game/utils/colors';
+import { FlaskConical, Wand2, Dices } from 'lucide-react';
 
 export type SelectedItem = {
   type: 'item' | 'die';
@@ -83,8 +84,9 @@ export function EquipmentCard({
         overflow: 'hidden'
       }}
     >
-      <div style={{ color: getRarityColor(item.rarity), marginBottom: rotated ? '0' : '6px', marginRight: rotated ? '6px' : '0', fontWeight: 'bold' }}>
-        {item.name}
+      <div style={{ color: getRarityColor(item.rarity), marginBottom: rotated ? '0' : '6px', marginRight: rotated ? '6px' : '0', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
+        {item.itemType === 'potion' ? <FlaskConical size={14} /> : <Wand2 size={14} />}
+        <span>{item.name}</span>
       </div>
       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
         {item.slots.map((slot, i) => {
@@ -162,9 +164,11 @@ export function EquipmentCard({
                 background: slot.slotted ? '#ffffff' : '#ede8dc',
                 fontSize: '0.75rem',
                 cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '3px',
               }}
             >
-              {slot.type === 'Any' ? 'Any' : slot.type}:{' '}
               {slot.slotted ? (
                 <span
                   draggable={true}
@@ -187,12 +191,16 @@ export function EquipmentCard({
                         ? '#b45309'
                         : getElementColor(slot.slotted.element),
                     fontWeight: 'bold',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '2px',
                   }}
                 >
+                  <Dices size={12} />
                   {slot.slotted.type}
                 </span>
               ) : (
-                <span style={{ color: '#7a7365' }}>Empty</span>
+                <span style={{ color: '#7a7365' }}>[{slot.type === 'Any' ? 'Any' : slot.type} slot]</span>
               )}
             </div>
           );

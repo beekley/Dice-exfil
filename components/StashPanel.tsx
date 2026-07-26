@@ -21,12 +21,19 @@ export function StashPanel({
 }: StashPanelProps) {
   const handleCellClick = (x: number, y: number) => {
     if (selectedItem) {
-      let placed = false;
+      let newIndex = -1;
       doAction((s) => {
-        placed = placeSelectedItemAt(s, selectedItem, 'stash', x, y);
+        const placed = placeSelectedItemAt(s, selectedItem, 'stash', x, y);
+        if (placed) {
+          newIndex = s.stashGrid.length - 1;
+        }
       });
-      if (placed) {
-        setSelectedItem(null);
+      if (newIndex !== -1) {
+        setSelectedItem({
+          type: selectedItem.type,
+          source: 'stash',
+          index: newIndex,
+        });
       } else {
         const targetIndex = state.stashGrid.findIndex((g) => {
           const w = g.rotated ? g.height : g.width;
@@ -63,7 +70,7 @@ export function StashPanel({
 
   return (
     <div
-      className="paper-sheet"
+      className="paper-sheet sheet-stash"
       style={{
         flex: 1,
         padding: '12px',
@@ -104,15 +111,33 @@ export function StashPanel({
             try {
               const data = JSON.parse(dataStr);
               if (data.type === 'grid_item') {
+                let newIndex = -1;
                 doAction((s) => {
                   moveGridItem(s, data.gridSource, data.gridIndex, 'stash', x, y, data.rotated);
+                  newIndex = s.stashGrid.length - 1;
                 });
+                if (newIndex !== -1) {
+                  setSelectedItem({
+                    type: data.isDie ? 'die' : 'item',
+                    source: 'stash',
+                    index: newIndex,
+                  });
+                }
               } else if (data.source) {
-                let placed = false;
+                let newIndex = -1;
                 doAction((s) => {
-                  placed = placeSelectedItemAt(s, data, 'stash', x, y);
+                  const placed = placeSelectedItemAt(s, data, 'stash', x, y);
+                  if (placed) {
+                    newIndex = s.stashGrid.length - 1;
+                  }
                 });
-                if (placed) setSelectedItem(null);
+                if (newIndex !== -1) {
+                  setSelectedItem({
+                    type: data.type,
+                    source: 'stash',
+                    index: newIndex,
+                  });
+                }
               }
             } catch (e) {
               console.error(e);
@@ -129,6 +154,7 @@ export function StashPanel({
               onRotate={() => {
                 const index = state.stashGrid.findIndex((i) => i.id === item.id);
                 if (index !== -1) {
+                  let newIndex = -1;
                   doAction((s) => {
                     const iToMove = s.stashGrid[index];
                     if (iToMove) {
@@ -141,8 +167,16 @@ export function StashPanel({
                         iToMove.y,
                         !iToMove.rotated
                       );
+                      newIndex = s.stashGrid.length - 1;
                     }
                   });
+                  if (newIndex !== -1) {
+                    setSelectedItem({
+                      type: item.itemType === 'die' ? 'die' : 'item',
+                      source: 'stash',
+                      index: newIndex,
+                    });
+                  }
                 }
               }}
             />

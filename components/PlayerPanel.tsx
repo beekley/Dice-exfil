@@ -40,7 +40,7 @@ export function PlayerPanel({
     if (selectedItem && selectedItem.type === 'item' && isStashOrExtracted) {
       if (selectedItem.source === 'stash' || selectedItem.source === 'inventory') {
         equipGridItem(selectedItem.source, selectedItem.index, targetSlot);
-        setSelectedItem(null);
+        setSelectedItem({ type: 'item', source: targetSlot, index: 0 });
       }
     }
   };
@@ -79,12 +79,19 @@ export function PlayerPanel({
 
   const handleInventoryCellClick = (x: number, y: number) => {
     if (selectedItem) {
-      let placed = false;
+      let newIndex = -1;
       doAction((s) => {
-        placed = placeSelectedItemAt(s, selectedItem, 'inventory', x, y);
+        const placed = placeSelectedItemAt(s, selectedItem, 'inventory', x, y);
+        if (placed) {
+          newIndex = s.inventoryGrid.length - 1;
+        }
       });
-      if (placed) {
-        setSelectedItem(null);
+      if (newIndex !== -1) {
+        setSelectedItem({
+          type: selectedItem.type,
+          source: 'inventory',
+          index: newIndex,
+        });
       } else {
         const targetIndex = state.inventoryGrid.findIndex((g) => {
           const w = g.rotated ? g.height : g.width;
@@ -121,7 +128,7 @@ export function PlayerPanel({
 
   return (
     <div
-      className="paper-sheet"
+      className="paper-sheet sheet-character"
       style={{
         flex: 1,
         padding: '12px',
@@ -298,19 +305,46 @@ export function PlayerPanel({
               try {
                 const data = JSON.parse(dataStr);
                 if (data.type === 'grid_item') {
+                  let newIndex = -1;
                   doAction((s) => {
                     moveGridItem(s, data.gridSource, data.gridIndex, 'inventory', x, y, data.rotated);
+                    newIndex = s.inventoryGrid.length - 1;
                   });
+                  if (newIndex !== -1) {
+                    setSelectedItem({
+                      type: data.isDie ? 'die' : 'item',
+                      source: 'inventory',
+                      index: newIndex,
+                    });
+                  }
                 } else if (data.source === 'pending') {
+                  let newIndex = -1;
                   doAction((s) => {
                     takeLootItem(s, data.index, data.type);
+                    newIndex = s.inventoryGrid.length - 1;
                   });
+                  if (newIndex !== -1) {
+                    setSelectedItem({
+                      type: data.type,
+                      source: 'inventory',
+                      index: newIndex,
+                    });
+                  }
                 } else if (data.source) {
-                  let placed = false;
+                  let newIndex = -1;
                   doAction((s) => {
-                    placed = placeSelectedItemAt(s, data, 'inventory', x, y);
+                    const placed = placeSelectedItemAt(s, data, 'inventory', x, y);
+                    if (placed) {
+                      newIndex = s.inventoryGrid.length - 1;
+                    }
                   });
-                  if (placed) setSelectedItem(null);
+                  if (newIndex !== -1) {
+                    setSelectedItem({
+                      type: data.type,
+                      source: 'inventory',
+                      index: newIndex,
+                    });
+                  }
                 }
               } catch {}
             }}
@@ -325,12 +359,21 @@ export function PlayerPanel({
                 onRotate={() => {
                   const index = state.inventoryGrid.findIndex(i => i.id === item.id);
                   if (index !== -1) {
+                    let newIndex = -1;
                     doAction((s) => {
                       const iToMove = s.inventoryGrid[index];
                       if (iToMove) {
                          moveGridItem(s, 'inventory', index, 'inventory', iToMove.x, iToMove.y, !iToMove.rotated);
+                         newIndex = s.inventoryGrid.length - 1;
                       }
                     });
+                    if (newIndex !== -1) {
+                      setSelectedItem({
+                        type: item.itemType === 'die' ? 'die' : 'item',
+                        source: 'inventory',
+                        index: newIndex,
+                      });
+                    }
                   }
                 }}
               />

@@ -4,6 +4,7 @@ import { GameState } from '@/lib/game/types';
 import { takeAllLoot, takeLootItem } from '@/lib/game/engine';
 import { EquipmentCard, SelectedItem } from './EquipmentCard';
 import { getElementColor } from '@/lib/game/utils/colors';
+import { Dices } from 'lucide-react';
 
 export interface EnemyPanelProps {
   state: GameState;
@@ -25,7 +26,7 @@ export function EnemyPanel({
 
   return (
     <div
-      className="paper-sheet"
+      className="paper-sheet sheet-encounter"
       style={{
         flex: 1,
         padding: '12px',
@@ -169,9 +170,13 @@ export function EnemyPanel({
                   style={{
                     color:
                       die.element === 'none' ? 'var(--paper-accent-gold)' : getElementColor(die.element),
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '2px',
                   }}
                 >
-                  {die.type}
+                  <Dices size={12} />
+                  <span>{die.type}</span>
                 </div>
               );
             })}

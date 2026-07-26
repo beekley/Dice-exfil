@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { INITIAL_STATE, GameState, Die } from '@/lib/game/types';
+import { INITIAL_STATE, GameState, Die, Equipment } from '@/lib/game/types';
 import {
   enterRaid,
   attackEnemy,
@@ -20,6 +20,9 @@ import { EnemyPanel } from '@/components/EnemyPanel';
 import { StashPanel } from '@/components/StashPanel';
 import { ExtractedPanel } from '@/components/ExtractedPanel';
 import { GameMenuModal } from '@/components/GameMenuModal';
+import { GuidePanel } from '@/components/GuidePanel';
+import { ItemPanel } from '@/components/ItemPanel';
+import { FlaskConical, Wand2, Dices } from 'lucide-react';
 
 type ActiveDie = {
   id: number;
@@ -40,51 +43,43 @@ export default function GamePage() {
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'character' | 'stash' | 'encounter'>('character');
+  const [activeTab, setActiveTab] = useState<'character' | 'stash' | 'encounter' | 'guide' | 'item'>('guide');
+
+  useEffect(() => {
+    if (!selectedItem && activeTab === 'item') {
+      setActiveTab('character');
+    }
+  }, [selectedItem, activeTab]);
 
   const processedDiceRef = useRef<number | null>(null);
 
-  // Auto-switch tabs based on game phase transitions
-  useEffect(() => {
-    if (state.phase === 'STASH' && activeTab === 'encounter') {
-      setActiveTab('stash');
-    } else if (
-      (state.phase === 'RAID_BATTLE' ||
-        state.phase === 'RAID_ROOM_END' ||
-        state.phase === 'EXTRACTED') &&
-      activeTab === 'stash'
-    ) {
-      setActiveTab('encounter');
+  const getSelectedItemIcon = () => {
+    if (!selectedItem) return null;
+    if (selectedItem.type === 'die') {
+      return <Dices size={14} />;
     }
-  }, [state.phase, activeTab]);
+    let eq: Equipment | null = null;
+    if (selectedItem.source === 'hands') eq = state.equippedHands;
+    else if (selectedItem.source === 'belt') eq = state.equippedBelt;
+    else if (selectedItem.source === 'inventory') {
+      const g = state.inventoryGrid[selectedItem.index];
+      if (g && g.itemType === 'equipment') eq = g.item as Equipment;
+    } else if (selectedItem.source === 'stash') {
+      const g = state.stashGrid[selectedItem.index];
+      if (g && g.itemType === 'equipment') eq = g.item as Equipment;
+    } else if (selectedItem.source === 'pending') {
+      eq = state.pendingLootItems[selectedItem.index];
+    }
 
-  // Clear damage/heal splash notification
-  useEffect(() => {
-    if (
-      state.playerDamageTaken !== null ||
-      state.enemyDamageTaken !== null ||
-      state.playerHealAmount !== null
-    ) {
-      const timer = setTimeout(() => {
-        setState((prev) => {
-          if (
-            prev.playerDamageTaken === null &&
-            prev.enemyDamageTaken === null &&
-            prev.playerHealAmount === null
-          ) {
-            return prev;
-          }
-          return {
-            ...prev,
-            playerDamageTaken: null,
-            enemyDamageTaken: null,
-            playerHealAmount: null,
-          };
-        });
-      }, 1500);
-      return () => clearTimeout(timer);
+    if (eq?.itemType === 'potion') {
+      return <FlaskConical size={14} />;
     }
-  }, [state.playerDamageTaken, state.enemyDamageTaken, state.playerHealAmount]);
+    return <Wand2 size={14} />;
+  };
+
+
+
+
 
   // Execute dice results when landing animations complete
   useEffect(() => {
@@ -96,6 +91,9 @@ export default function GamePage() {
       processedDiceRef.current = batchId;
       setState((prevState) => {
         const nextState = JSON.parse(JSON.stringify(prevState));
+        nextState.playerDamageTaken = null;
+        nextState.enemyDamageTaken = null;
+        nextState.playerHealAmount = null;
         if (activeDiceAction === 'attack') {
           const attacks = activeDice.map((d) => ({ die: d.die, damage: d.result }));
           attackEnemy(nextState, attacks);
@@ -147,6 +145,9 @@ export default function GamePage() {
 
     const processAction = () => {
       const nextState = JSON.parse(JSON.stringify(state));
+      nextState.playerDamageTaken = null;
+      nextState.enemyDamageTaken = null;
+      nextState.playerHealAmount = null;
       const prevPhase = nextState.phase;
       actionFn(nextState);
       setState(nextState);
@@ -178,6 +179,12 @@ export default function GamePage() {
     if (activeDice.length > 0 && activeDice.some((d) => d.fading)) return;
 
     const startAttack = () => {
+      setState((prev) => ({
+        ...prev,
+        playerDamageTaken: null,
+        enemyDamageTaken: null,
+        playerHealAmount: null,
+      }));
       setActiveDiceAction('attack');
       const item = state.equippedHands;
       if (!item) return;
@@ -275,6 +282,12 @@ export default function GamePage() {
     if (activeDice.length > 0 && activeDice.some((d) => d.fading)) return;
 
     const startDrink = () => {
+      setState((prev) => ({
+        ...prev,
+        playerDamageTaken: null,
+        enemyDamageTaken: null,
+        playerHealAmount: null,
+      }));
       const potion = getPotionInfo(state, source);
       if (!potion) return;
 
@@ -427,13 +440,21 @@ export default function GamePage() {
       const key = e.key.toUpperCase();
       
       if (key === 'R' && selectedItem && (selectedItem.source === 'stash' || selectedItem.source === 'inventory')) {
+        let newIndex = -1;
         doAction((s) => {
            const grid = selectedItem.source === 'stash' ? s.stashGrid : s.inventoryGrid;
            const iToMove = grid[selectedItem.index];
            if (iToMove) {
               moveGridItem(s, selectedItem.source as 'stash' | 'inventory', selectedItem.index, selectedItem.source as 'stash' | 'inventory', iToMove.x, iToMove.y, !iToMove.rotated);
+              newIndex = grid.length - 1;
            }
         });
+        if (newIndex !== -1) {
+          setSelectedItem({
+            ...selectedItem,
+            index: newIndex,
+          });
+        }
         return;
       }
 
@@ -486,10 +507,27 @@ export default function GamePage() {
         </button>
 
         <button
+          onClick={() => setActiveTab('guide')}
+          className={`paper-tab tab-guide ${activeTab === 'guide' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+        >
+          GUIDE
+        </button>
+
+        <button
           onClick={() => setActiveTab('character')}
-          className={`paper-tab ${activeTab === 'character' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+          className={`paper-tab tab-character ${activeTab === 'character' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
         >
           CHARACTER
+          {state.playerDamageTaken !== null && state.playerDamageTaken > 0 && (
+            <span style={{ color: 'var(--paper-accent-red)', marginLeft: '4px' }}>
+              (-{state.playerDamageTaken})
+            </span>
+          )}
+          {state.playerHealAmount !== null && state.playerHealAmount > 0 && (
+            <span style={{ color: 'var(--paper-accent-green)', marginLeft: '4px' }}>
+              (+{state.playerHealAmount})
+            </span>
+          )}
         </button>
 
         <button
@@ -499,30 +537,32 @@ export default function GamePage() {
             }
           }}
           disabled={state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED'}
-          className={`paper-tab ${activeTab === 'stash' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+          className={`paper-tab tab-stash ${activeTab === 'stash' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
           style={{
             cursor: (state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED') ? 'not-allowed' : 'pointer',
-            opacity: (state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED') ? 0.4 : 1,
+            filter: (state.phase === 'RAID_BATTLE' || state.phase === 'RAID_ROOM_END' || state.phase === 'EXTRACTED') ? 'saturate(0.2) opacity(0.8)' : 'none',
           }}
         >
           STASH
         </button>
 
         <button
-          onClick={() => {
-            if (state.phase !== 'STASH') {
-              setActiveTab('encounter');
-            }
-          }}
-          disabled={state.phase === 'STASH'}
-          className={`paper-tab ${activeTab === 'encounter' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
-          style={{
-            cursor: state.phase !== 'STASH' ? 'pointer' : 'not-allowed',
-            opacity: state.phase === 'STASH' ? 0.4 : 1,
-          }}
+          onClick={() => setActiveTab('encounter')}
+          className={`paper-tab tab-encounter ${activeTab === 'encounter' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
         >
           ENCOUNTER
         </button>
+
+        {selectedItem && (
+          <button
+            onClick={() => setActiveTab('item')}
+            className={`paper-tab tab-item ${activeTab === 'item' ? 'paper-tab-active' : 'paper-tab-inactive'}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+          >
+            {getSelectedItemIcon()}
+            <span>ITEM</span>
+          </button>
+        )}
       </div>
 
       {/* Main Viewport Container (Renders exactly ONE active sheet seamless with tabs) */}
@@ -539,6 +579,14 @@ export default function GamePage() {
           zIndex: 5,
         }}
       >
+        {activeTab === 'guide' && (
+          <GuidePanel />
+        )}
+
+        {activeTab === 'item' && (
+          <ItemPanel state={state} selectedItem={selectedItem} />
+        )}
+
         {activeTab === 'character' && (
           <PlayerPanel
             state={state}
@@ -572,7 +620,7 @@ export default function GamePage() {
       </div>
 
       {/* Action Bar (Printed Slips Style) */}
-      {options.length > 0 && (
+      {activeTab === 'encounter' && options.length > 0 && (
         <div
           style={{
             padding: '8px',
