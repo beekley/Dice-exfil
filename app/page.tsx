@@ -11,6 +11,7 @@ import {
   acknowledgeExtract,
   DICE_MAX,
   drinkPotion,
+  moveGridItem,
 } from '@/lib/game/engine';
 import { DieAnimation } from '@/components/DieAnimation';
 import { SelectedItem } from '@/components/EquipmentCard';
@@ -113,23 +114,21 @@ export default function GamePage() {
 
   const saveGame = () => {
     localStorage.setItem(
-      'dice_game_save',
+      'dice_game_save_v2',
       JSON.stringify({
-        stashItems: state.stashItems,
-        stashDice: state.stashDice,
+        stashGrid: state.stashGrid,
       })
     );
   };
 
   const loadGame = () => {
-    const saved = localStorage.getItem('dice_game_save');
+    const saved = localStorage.getItem('dice_game_save_v2');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
         setState((prev) => {
           const draft = JSON.parse(JSON.stringify(INITIAL_STATE));
-          draft.stashItems = parsed.stashItems || [];
-          draft.stashDice = parsed.stashDice || [];
+          draft.stashGrid = parsed.stashGrid || [];
           return draft;
         });
         setIsMenuOpen(false);
@@ -154,10 +153,9 @@ export default function GamePage() {
       if (nextState.phase === 'STASH' && prevPhase !== 'STASH') {
         setTimeout(() => {
           localStorage.setItem(
-            'dice_game_save',
+            'dice_game_save_v2',
             JSON.stringify({
-              stashItems: nextState.stashItems,
-              stashDice: nextState.stashDice,
+              stashGrid: nextState.stashGrid,
             })
           );
         }, 0);
@@ -427,6 +425,18 @@ export default function GamePage() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.repeat) return;
       const key = e.key.toUpperCase();
+      
+      if (key === 'R' && selectedItem && (selectedItem.source === 'stash' || selectedItem.source === 'inventory')) {
+        doAction((s) => {
+           const grid = selectedItem.source === 'stash' ? s.stashGrid : s.inventoryGrid;
+           const iToMove = grid[selectedItem.index];
+           if (iToMove) {
+              moveGridItem(s, selectedItem.source as 'stash' | 'inventory', selectedItem.index, selectedItem.source as 'stash' | 'inventory', iToMove.x, iToMove.y, !iToMove.rotated);
+           }
+        });
+        return;
+      }
+
       const matched = options.find((o) => o.key.toUpperCase() === key);
       if (matched) {
         matched.action();

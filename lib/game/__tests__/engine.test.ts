@@ -181,25 +181,31 @@ describe('Game Engine - Slotting and Inventory', () => {
 });
 
 describe('Game Engine - Extraction & Death Reset', () => {
-  it('saves inventory to stash upon successful extraction', () => {
+  it('retains inventory upon successful extraction', () => {
     const state = createFreshState();
     state.phase = 'RAID_ROOM_END';
-    state.inventoryItems = [
-      { id: 'loot_1', name: 'Dragon Horn', slots: [], rarity: 'Mythic' },
+    state.inventoryGrid = [
+      {
+        id: 'inv_1',
+        itemType: 'equipment',
+        item: { id: 'loot_1', name: 'Dragon Horn', slots: [], rarity: 'Mythic' },
+        x: 0,
+        y: 0,
+        width: 1,
+        height: 1,
+        rotated: false,
+      },
     ];
-    state.inventoryDice = [{ type: 'd10', element: 'lightning' }];
 
     extract(state);
 
     expect(state.phase).toBe('EXTRACTED');
-    expect(state.inventoryItems.length).toBe(0);
-    expect(state.inventoryDice.length).toBe(0);
-    expect(state.stashItems).toContainEqual(
-      expect.objectContaining({ name: 'Dragon Horn' })
-    );
+    expect(state.inventoryGrid.length).toBe(1);
+    expect(state.stashGrid.length).toBe(0);
 
     acknowledgeExtract(state);
     expect(state.phase).toBe('STASH');
+    expect(state.inventoryGrid.length).toBe(1);
   });
 
   it('resets player HP and ensures Novice Staff fallback upon death', () => {

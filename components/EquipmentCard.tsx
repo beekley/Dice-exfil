@@ -21,6 +21,8 @@ export interface EquipmentCardProps {
   onDoubleClick?: () => void;
   selectedItem: SelectedItem | null;
   setSelectedItem: (item: SelectedItem | null) => void;
+  isGridItem?: boolean;
+  rotated?: boolean;
 }
 
 export function EquipmentCard({
@@ -31,6 +33,8 @@ export function EquipmentCard({
   onDoubleClick,
   selectedItem,
   setSelectedItem,
+  isGridItem,
+  rotated,
 }: EquipmentCardProps) {
   const isSelected =
     selectedItem?.type === 'item' &&
@@ -43,11 +47,19 @@ export function EquipmentCard({
       onDragStart={(e) =>
         e.dataTransfer.setData(
           'application/json',
-          JSON.stringify({ type: 'item', source, index })
+          JSON.stringify(
+            isGridItem 
+            ? { type: 'grid_item', gridSource: source, gridIndex: index }
+            : { type: 'item', source, index }
+          )
         )
       }
       onDoubleClick={onDoubleClick}
       onClick={(e) => {
+        if (selectedItem && (selectedItem.source !== source || selectedItem.index !== index)) {
+          // Allow click to bubble to cell click in GridContainer
+          return;
+        }
         e.stopPropagation();
         if (!selectedItem || selectedItem.type !== 'die') {
           setSelectedItem(isSelected ? null : { type: 'item', source, index });
@@ -61,12 +73,17 @@ export function EquipmentCard({
         color: '#1f1e1b',
         cursor: 'pointer',
         fontSize: '0.75rem',
-        display: 'inline-block',
-        minWidth: '140px',
+        display: isGridItem ? 'flex' : 'inline-block',
+        flexDirection: rotated ? 'row' : 'column',
+        width: isGridItem ? '100%' : 'auto',
+        height: isGridItem ? '100%' : 'auto',
+        minWidth: isGridItem ? '0' : '140px',
         boxShadow: isSelected ? '0 0 4px rgba(180,83,9,0.4)' : 'none',
+        boxSizing: 'border-box',
+        overflow: 'hidden'
       }}
     >
-      <div style={{ color: getRarityColor(item.rarity), marginBottom: '6px', fontWeight: 'bold' }}>
+      <div style={{ color: getRarityColor(item.rarity), marginBottom: rotated ? '0' : '6px', marginRight: rotated ? '6px' : '0', fontWeight: 'bold' }}>
         {item.name}
       </div>
       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>

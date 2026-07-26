@@ -20,6 +20,19 @@ export interface Equipment {
   name: string;
   slots: EquipmentSlot[];
   rarity: Rarity;
+  width: number;
+  height: number;
+}
+
+export interface GridItem {
+  id: string;
+  itemType: 'die' | 'equipment';
+  item: Die | Equipment;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotated?: boolean;
 }
 
 export interface Enemy {
@@ -52,11 +65,11 @@ export interface GameState {
   equippedHands: Equipment | null;
   equippedBelt: Equipment | null;
   
-  stashItems: Equipment[];
-  stashDice: Die[];
+  stashGrid: GridItem[];
+  stashSize: { w: number; h: number };
   
-  inventoryItems: Equipment[];
-  inventoryDice: Die[];
+  inventoryGrid: GridItem[];
+  inventorySize: { w: number; h: number };
   
   roomNum: number;
   enemy: Enemy | null;
@@ -86,12 +99,14 @@ export const INITIAL_STATE: GameState = {
     name: 'Novice Equipment',
     slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
     rarity: 'Common',
+    width: 1,
+    height: 3,
   },
-  equippedBelt: { id: 'flask_1', itemType: 'potion', name: 'Potion Flask', slots: [{ type: 'Any', slotted: null }], rarity: 'Common' },
-  stashItems: [],
-  stashDice: [],
-  inventoryItems: [],
-  inventoryDice: [],
+  equippedBelt: { id: 'flask_1', itemType: 'potion', name: 'Potion Flask', slots: [{ type: 'Any', slotted: null }], rarity: 'Common', width: 1, height: 2 },
+  stashGrid: [],
+  stashSize: { w: 10, h: 10 },
+  inventoryGrid: [],
+  inventorySize: { w: 10, h: 4 },
   roomNum: 0,
   enemy: null,
   enemiesDefeated: [],
