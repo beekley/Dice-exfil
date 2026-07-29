@@ -37,7 +37,7 @@ export default function GamePage() {
   const [state, setState] = useState<GameState>(INITIAL_STATE);
   const [activeDice, setActiveDice] = useState<ActiveDie[]>([]);
   const [activeDiceAction, setActiveDiceAction] = useState<
-    'attack' | 'heal_hands' | 'heal_belt'
+    'attack' | 'heal'
   >('attack');
   const [tapsThisAttack, setTapsThisAttack] = useState(0);
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
@@ -59,11 +59,8 @@ export default function GamePage() {
       return <Dices size={14} />;
     }
     let eq: Equipment | null = null;
-    if (selectedItem.source === 'hands') eq = state.equippedHands;
-    else if (selectedItem.source === 'belt') eq = state.equippedBelt;
-    else if (selectedItem.source === 'inventory') {
-      const g = state.inventoryGrid[selectedItem.index];
-      if (g && g.itemType === 'equipment') eq = g.item as Equipment;
+    if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.source as string)) {
+      eq = state[`equipped${(selectedItem.source.charAt(0).toUpperCase() + selectedItem.source.slice(1)) as 'Head' | 'Chest' | 'Hands' | 'Legs' | 'Shoulder'}`];
     } else if (selectedItem.source === 'stash') {
       const g = state.stashGrid[selectedItem.index];
       if (g && g.itemType === 'equipment') eq = g.item as Equipment;
@@ -76,10 +73,6 @@ export default function GamePage() {
     }
     return <Wand2 size={14} />;
   };
-
-
-
-
 
   // Execute dice results when landing animations complete
   useEffect(() => {
@@ -97,13 +90,9 @@ export default function GamePage() {
         if (activeDiceAction === 'attack') {
           const attacks = activeDice.map((d) => ({ die: d.die, damage: d.result }));
           attackEnemy(nextState, attacks);
-        } else if (
-          activeDiceAction === 'heal_hands' ||
-          activeDiceAction === 'heal_belt'
-        ) {
+        } else if (activeDiceAction === 'heal') {
           const healAmount = activeDice.reduce((acc, d) => acc + d.result, 0);
-          const source = activeDiceAction === 'heal_hands' ? 'hands' : 'belt';
-          drinkPotion(nextState, healAmount, source);
+          drinkPotion(nextState, healAmount);
         }
         return nextState;
       });
@@ -224,34 +213,7 @@ export default function GamePage() {
     }
   }, [activeDice, state.equippedHands]);
 
-  const getPotionInfo = (
-    s: GameState,
-    preferredSource?: 'hands' | 'belt'
-  ) => {
-    if (
-      preferredSource === 'hands' &&
-      s.equippedHands?.itemType === 'potion' &&
-      s.equippedHands.slots.some((sl) => sl.slotted)
-    ) {
-      return {
-        source: 'hands' as const,
-        dice: s.equippedHands.slots
-          .map((sl) => sl.slotted)
-          .filter((d) => d !== null) as Die[],
-      };
-    }
-    if (
-      preferredSource === 'belt' &&
-      s.equippedBelt?.itemType === 'potion' &&
-      s.equippedBelt.slots.some((sl) => sl.slotted)
-    ) {
-      return {
-        source: 'belt' as const,
-        dice: s.equippedBelt.slots
-          .map((sl) => sl.slotted)
-          .filter((d) => d !== null) as Die[],
-      };
-    }
+  const getPotionInfo = (s: GameState) => {
     if (
       s.equippedHands?.itemType === 'potion' &&
       s.equippedHands.slots.some((sl) => sl.slotted)
@@ -259,17 +221,6 @@ export default function GamePage() {
       return {
         source: 'hands' as const,
         dice: s.equippedHands.slots
-          .map((sl) => sl.slotted)
-          .filter((d) => d !== null) as Die[],
-      };
-    }
-    if (
-      s.equippedBelt?.itemType === 'potion' &&
-      s.equippedBelt.slots.some((sl) => sl.slotted)
-    ) {
-      return {
-        source: 'belt' as const,
-        dice: s.equippedBelt.slots
           .map((sl) => sl.slotted)
           .filter((d) => d !== null) as Die[],
       };
@@ -277,7 +228,7 @@ export default function GamePage() {
     return null;
   };
 
-  const handleDrinkPotion = (source: 'hands' | 'belt') => {
+  const handleDrinkPotion = () => {
     if (activeDice.length > 0 && activeDice.some((d) => !d.landed)) return;
     if (activeDice.length > 0 && activeDice.some((d) => d.fading)) return;
 
@@ -288,10 +239,10 @@ export default function GamePage() {
         enemyDamageTaken: null,
         playerHealAmount: null,
       }));
-      const potion = getPotionInfo(state, source);
+      const potion = getPotionInfo(state);
       if (!potion) return;
 
-      setActiveDiceAction(source === 'hands' ? 'heal_hands' : 'heal_belt');
+      setActiveDiceAction('heal');
       const newDice: ActiveDie[] = potion.dice.map((die, i) => ({
         id: Date.now() + Math.floor(Math.random() * 1000) + i,
         die: die,
@@ -366,11 +317,11 @@ export default function GamePage() {
         opts.push({
           key: 'H',
           label: 'Drink Potion',
-          action: () => handleDrinkPotion(potion.source),
+          action: () => handleDrinkPotion(),
         });
       }
 
-      if (s.equippedHands || s.equippedBelt) {
+      if (s.equippedHands || s.equippedChest || s.equippedLegs || s.equippedShoulder || s.equippedHead) {
         opts.push({
           key: 'R',
           label: 'Enter Raid',
@@ -388,7 +339,7 @@ export default function GamePage() {
         opts.push({
           key: 'H',
           label: 'Drink Potion',
-          action: () => handleDrinkPotion(potion.source),
+          action: () => handleDrinkPotion(),
         });
       }
       opts.push({
@@ -401,7 +352,7 @@ export default function GamePage() {
         opts.push({
           key: 'H',
           label: 'Drink Potion',
-          action: () => handleDrinkPotion(potion.source),
+          action: () => handleDrinkPotion(),
         });
       }
       opts.push({
@@ -439,20 +390,17 @@ export default function GamePage() {
       if (e.repeat) return;
       const key = e.key.toUpperCase();
       
-      if (key === 'R' && selectedItem && (selectedItem.source === 'stash' || selectedItem.source === 'inventory')) {
-        let newIndex = -1;
-        doAction((s) => {
-           const grid = selectedItem.source === 'stash' ? s.stashGrid : s.inventoryGrid;
-           const iToMove = grid[selectedItem.index];
-           if (iToMove) {
-              moveGridItem(s, selectedItem.source as 'stash' | 'inventory', selectedItem.index, selectedItem.source as 'stash' | 'inventory', iToMove.x, iToMove.y, !iToMove.rotated);
-              newIndex = grid.length - 1;
-           }
-        });
-        if (newIndex !== -1) {
-          setSelectedItem({
-            ...selectedItem,
-            index: newIndex,
+      if (key === 'R' && selectedItem && (selectedItem.source === 'stash' || selectedItem.source === 'storage')) {
+        const containerId = selectedItem.source === 'stash' ? 'stash' : selectedItem.containerId;
+        if (containerId) {
+          doAction((s) => {
+             const info = selectedItem.source === 'stash' ? { grid: s.stashGrid } : (selectedItem.containerId ? { grid: s.stashGrid } : null);
+             if (info) {
+               const iToMove = info.grid[selectedItem.index];
+               if (iToMove) {
+                  moveGridItem(s, containerId, selectedItem.index, containerId, iToMove.x, iToMove.y, !iToMove.rotated);
+               }
+             }
           });
         }
         return;
@@ -467,6 +415,7 @@ export default function GamePage() {
     return () => window.removeEventListener('keydown', handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [options, activeDice]);
+
 
   return (
     <div

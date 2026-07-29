@@ -21,19 +21,12 @@ export function StashPanel({
 }: StashPanelProps) {
   const handleCellClick = (x: number, y: number) => {
     if (selectedItem) {
-      let newIndex = -1;
+      let placedSuccess = false;
       doAction((s) => {
-        const placed = placeSelectedItemAt(s, selectedItem, 'stash', x, y);
-        if (placed) {
-          newIndex = s.stashGrid.length - 1;
-        }
+        placedSuccess = placeSelectedItemAt(s, selectedItem, 'stash', x, y);
       });
-      if (newIndex !== -1) {
-        setSelectedItem({
-          type: selectedItem.type,
-          source: 'stash',
-          index: newIndex,
-        });
+      if (placedSuccess) {
+        setSelectedItem(null);
       } else {
         const targetIndex = state.stashGrid.findIndex((g) => {
           const w = g.rotated ? g.height : g.width;
@@ -111,9 +104,10 @@ export function StashPanel({
             try {
               const data = JSON.parse(dataStr);
               if (data.type === 'grid_item') {
+                const srcContainerId = data.gridSource === 'stash' ? 'stash' : data.containerId;
                 let newIndex = -1;
                 doAction((s) => {
-                  moveGridItem(s, data.gridSource, data.gridIndex, 'stash', x, y, data.rotated);
+                  moveGridItem(s, srcContainerId, data.gridIndex, 'stash', x, y, data.rotated);
                   newIndex = s.stashGrid.length - 1;
                 });
                 if (newIndex !== -1) {
@@ -186,3 +180,4 @@ export function StashPanel({
     </div>
   );
 }
+

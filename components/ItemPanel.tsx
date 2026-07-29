@@ -1,9 +1,10 @@
 'use client';
 
-import { GameState, Equipment, Die, GridItem } from '@/lib/game/types';
+import { GameState, Equipment, Die, GridItem, EquipSlotType } from '@/lib/game/types';
+import { getEquippedSlotItem, findEquipmentById } from '@/lib/game/engine';
 import { SelectedItem } from './EquipmentCard';
 import { getRarityColor, getElementColor } from '@/lib/game/utils/colors';
-import { FlaskConical, Wand2, Dices } from 'lucide-react';
+import { FlaskConical, Wand2, Dices, Backpack, Shirt, HardHat } from 'lucide-react';
 
 export interface ItemPanelProps {
   state: GameState;
@@ -16,7 +17,7 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
       <div className="paper-sheet sheet-item" style={{ padding: '20px', textAlign: 'center' }}>
         <div className="paper-sheet-header">ITEM DETAILS</div>
         <p style={{ color: '#59554d', fontSize: '0.9rem', marginTop: '20px' }}>
-          No item currently selected. Click on an item or die in your Stash, Character, or Inventory to view details.
+          No item currently selected. Click on an item or die in your Stash, Character, or Storage to view details.
         </p>
       </div>
     );
@@ -31,16 +32,17 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
 
   if (selectedItem.type === 'item') {
     isEquipment = true;
-    if (selectedItem.source === 'hands') {
-      itemObj = state.equippedHands;
-    } else if (selectedItem.source === 'belt') {
-      itemObj = state.equippedBelt;
-    } else if (selectedItem.source === 'inventory') {
-      const gItem = state.inventoryGrid[selectedItem.index];
-      if (gItem && gItem.itemType === 'equipment') {
-        itemObj = gItem.item as Equipment;
-        gridWidth = gItem.width;
-        gridHeight = gItem.height;
+    if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.source as string)) {
+      itemObj = getEquippedSlotItem(state, selectedItem.source as EquipSlotType);
+    } else if (selectedItem.source === 'storage' && selectedItem.containerId) {
+      const container = findEquipmentById(state, selectedItem.containerId);
+      if (container && container.storageGrid) {
+        const gItem = container.storageGrid[selectedItem.index];
+        if (gItem && gItem.itemType === 'equipment') {
+          itemObj = gItem.item as Equipment;
+          gridWidth = gItem.width;
+          gridHeight = gItem.height;
+        }
       }
     } else if (selectedItem.source === 'stash') {
       const gItem = state.stashGrid[selectedItem.index];
@@ -54,12 +56,15 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
     }
   } else if (selectedItem.type === 'die') {
     isDie = true;
-    if (selectedItem.source === 'inventory') {
-      const gItem = state.inventoryGrid[selectedItem.index];
-      if (gItem && gItem.itemType === 'die') {
-        itemObj = gItem.item as Die;
-        gridWidth = gItem.width;
-        gridHeight = gItem.height;
+    if (selectedItem.source === 'storage' && selectedItem.containerId) {
+      const container = findEquipmentById(state, selectedItem.containerId);
+      if (container && container.storageGrid) {
+        const gItem = container.storageGrid[selectedItem.index];
+        if (gItem && gItem.itemType === 'die') {
+          itemObj = gItem.item as Die;
+          gridWidth = gItem.width;
+          gridHeight = gItem.height;
+        }
       }
     } else if (selectedItem.source === 'stash') {
       const gItem = state.stashGrid[selectedItem.index];
@@ -72,11 +77,14 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
       itemObj = state.pendingLootDice[selectedItem.index];
     } else if (selectedItem.source === 'item_slot') {
       let parentEquipment: Equipment | null = null;
-      if (selectedItem.itemSource === 'hands') parentEquipment = state.equippedHands;
-      else if (selectedItem.itemSource === 'belt') parentEquipment = state.equippedBelt;
-      else if (selectedItem.itemSource === 'inventory') {
-        const gItem = state.inventoryGrid[selectedItem.itemIndex!];
-        if (gItem && gItem.itemType === 'equipment') parentEquipment = gItem.item as Equipment;
+      if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.itemSource as string)) {
+        parentEquipment = getEquippedSlotItem(state, selectedItem.itemSource as EquipSlotType);
+      } else if (selectedItem.itemSource === 'storage' && selectedItem.itemContainerId) {
+        const container = findEquipmentById(state, selectedItem.itemContainerId);
+        if (container && container.storageGrid) {
+          const gItem = container.storageGrid[selectedItem.itemIndex!];
+          if (gItem && gItem.itemType === 'equipment') parentEquipment = gItem.item as Equipment;
+        }
       } else if (selectedItem.itemSource === 'stash') {
         const gItem = state.stashGrid[selectedItem.itemIndex!];
         if (gItem && gItem.itemType === 'equipment') parentEquipment = gItem.item as Equipment;
@@ -101,7 +109,7 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
   const eq = isEquipment ? (itemObj as Equipment) : null;
   const die = isDie ? (itemObj as Die) : null;
 
-  if (eq && (selectedItem.source === 'hands' || selectedItem.source === 'belt' || selectedItem.source === 'pending')) {
+  if (eq && ['head', 'chest', 'hands', 'legs', 'shoulder', 'pending'].includes(selectedItem.source as string)) {
     gridWidth = eq.width;
     gridHeight = eq.height;
   }
@@ -109,8 +117,13 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
   const getItemTypeLabel = () => {
     if (isDie) return 'Die Object';
     if (eq?.itemType === 'potion') return 'Flask / Potion';
+    if (eq?.itemType === 'bag' || eq?.slotType === 'shoulder') return 'Backpack / Bag';
+    if (eq?.slotType === 'chest') return 'Chest Armor / Shirt';
+    if (eq?.slotType === 'legs') return 'Leg Armor / Pants';
+    if (eq?.slotType === 'head') return 'Headwear / Hat';
     return 'Staff / Weapon';
   };
+
 
   const getPlaceholderDescription = () => {
     if (isDie) {

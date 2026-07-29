@@ -4,6 +4,8 @@ export type Rarity = 'Common' | 'Uncommon' | 'Rare' | 'Mythic';
 
 export type ElementType = 'none' | 'fire' | 'lightning' | 'ice';
 
+export type EquipSlotType = 'head' | 'chest' | 'legs' | 'shoulder' | 'hands';
+
 export interface Die {
   type: DieType;
   element: ElementType;
@@ -16,12 +18,15 @@ export interface EquipmentSlot {
 
 export interface Equipment {
   id: string;
-  itemType?: 'weapon' | 'potion';
+  itemType?: 'weapon' | 'potion' | 'armor' | 'bag';
+  slotType?: EquipSlotType;
   name: string;
   slots: EquipmentSlot[];
   rarity: Rarity;
   width: number;
   height: number;
+  storageGrid?: GridItem[];
+  storageSize?: { w: number; h: number };
 }
 
 export interface GridItem {
@@ -62,14 +67,14 @@ export interface GameState {
   playerHealAmount: number | null;
   enemyDamageTaken: number | null;
   
+  equippedHead: Equipment | null;
+  equippedChest: Equipment | null;
   equippedHands: Equipment | null;
-  equippedBelt: Equipment | null;
+  equippedLegs: Equipment | null;
+  equippedShoulder: Equipment | null;
   
   stashGrid: GridItem[];
   stashSize: { w: number; h: number };
-  
-  inventoryGrid: GridItem[];
-  inventorySize: { w: number; h: number };
   
   roomNum: number;
   enemy: Enemy | null;
@@ -93,20 +98,61 @@ export const INITIAL_STATE: GameState = {
   playerDamageTaken: null,
   playerHealAmount: null,
   enemyDamageTaken: null,
+  equippedHead: {
+    id: 'head_hat',
+    slotType: 'head',
+    name: 'Simple Hat',
+    slots: [],
+    rarity: 'Common',
+    width: 2,
+    height: 2,
+  },
+  equippedChest: {
+    id: 'chest_shirt',
+    slotType: 'chest',
+    name: 'Chest Shirt',
+    slots: [],
+    rarity: 'Common',
+    width: 2,
+    height: 2,
+    storageGrid: [],
+    storageSize: { w: 2, h: 2 },
+  },
   equippedHands: {
     id: 'item_novice',
+    slotType: 'hands',
     itemType: 'weapon',
-    name: 'Novice Equipment',
+    name: 'Novice Staff',
     slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
     rarity: 'Common',
     width: 1,
     height: 3,
   },
-  equippedBelt: { id: 'flask_1', itemType: 'potion', name: 'Potion Flask', slots: [{ type: 'Any', slotted: null }], rarity: 'Common', width: 1, height: 2 },
+  equippedLegs: {
+    id: 'legs_pants',
+    slotType: 'legs',
+    name: 'Legs Pants',
+    slots: [],
+    rarity: 'Common',
+    width: 2,
+    height: 3,
+    storageGrid: [],
+    storageSize: { w: 3, h: 1 },
+  },
+  equippedShoulder: {
+    id: 'shoulder_bag',
+    slotType: 'shoulder',
+    itemType: 'bag',
+    name: 'Simple Shoulder Bag',
+    slots: [],
+    rarity: 'Common',
+    width: 2,
+    height: 2,
+    storageGrid: [],
+    storageSize: { w: 4, h: 4 },
+  },
   stashGrid: [],
   stashSize: { w: 10, h: 10 },
-  inventoryGrid: [],
-  inventorySize: { w: 10, h: 4 },
   roomNum: 0,
   enemy: null,
   enemiesDefeated: [],
@@ -115,4 +161,5 @@ export const INITIAL_STATE: GameState = {
   pendingLootDice: [],
   logs: ['Welcome to the Stash. Prepare for the raid.']
 };
+
 

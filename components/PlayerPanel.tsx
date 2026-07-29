@@ -1,7 +1,8 @@
 'use client';
 
-import { GameState, Equipment } from '@/lib/game/types';
-import { moveAllToStash, moveGridItem, takeLootItem, placeSelectedItemAt } from '@/lib/game/engine';
+import { useState } from 'react';
+import { GameState, Equipment, EquipSlotType, GridItem } from '@/lib/game/types';
+import { moveGridItem, takeLootItem, placeSelectedItemAt, getEquippedSlotItem, setEquippedSlotItem, findEquipmentById, canEquipInSlot, addLog, getSelectedItemObj } from '@/lib/game/engine';
 import { EquipmentCard, SelectedItem } from './EquipmentCard';
 import { GridContainer } from './GridContainer';
 import { GridItemCard } from './GridItemCard';
@@ -20,89 +21,170 @@ export function PlayerPanel({
   doAction,
 }: PlayerPanelProps) {
   const isStashOrExtracted = state.phase === 'STASH' || state.phase === 'EXTRACTED';
+  const selectedItemObj = getSelectedItemObj(state, selectedItem);
 
-  const handleEquipDrop = (
-    e: React.DragEvent<HTMLDivElement>,
-    targetSlot: 'hands' | 'belt'
-  ) => {
-    e.preventDefault();
-    const dataStr = e.dataTransfer.getData('application/json');
-    if (!dataStr) return;
-    try {
-      const data = JSON.parse(dataStr);
-      if (data.type === 'grid_item' && isStashOrExtracted) {
-        equipGridItem(data.gridSource, data.gridIndex, targetSlot);
-      }
-    } catch {}
-  };
 
-  const handleEquipClick = (targetSlot: 'hands' | 'belt') => {
-    if (selectedItem && selectedItem.type === 'item' && isStashOrExtracted) {
-      if (selectedItem.source === 'stash' || selectedItem.source === 'inventory') {
-        equipGridItem(selectedItem.source, selectedItem.index, targetSlot);
-        setSelectedItem({ type: 'item', source: targetSlot, index: 0 });
+
+  const handleEquipClick = (targetSlot: EquipSlotType) => {
+    if (!isStashOrExtracted) return;
+
+    if (selectedItem && selectedItem.type === 'item') {
+      let success = false;
+      doAction((s) => {
+        let itemToEquip: Equipment | null = null;
+
+        if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.source as string)) {
+          const srcSlot = selectedItem.source as EquipSlotType;
+          itemToEquip = getEquippedSlotItem(s, srcSlot);
+          if (!itemToEquip) return;
+          if (!canEquipInSlot(itemToEquip, targetSlot)) {
+            addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+            return;
+          }
+          const targetItem = getEquippedSlotItem(s, targetSlot);
+          if (targetItem && !canEquipInSlot(targetItem, srcSlot)) {
+            addLog(s, `${targetItem.name} cannot be swapped into ${srcSlot.toUpperCase()} slot.`);
+            return;
+          }
+          setEquippedSlotItem(s, srcSlot, targetItem);
+          setEquippedSlotItem(s, targetSlot, itemToEquip);
+          s.logs.push(`Swapped equipped items between ${srcSlot} and ${targetSlot}.`);
+          success = true;
+          return;
+        }
+
+        if (selectedItem.source === 'stash') {
+          const gItem = s.stashGrid[selectedItem.index];
+          if (!gItem || gItem.itemType !== 'equipment') return;
+          itemToEquip = gItem.item as Equipment;
+          if (!canEquipInSlot(itemToEquip, targetSlot)) {
+            addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+            return;
+          }
+
+          const currentlyEquipped = getEquippedSlotItem(s, targetSlot);
+          if (currentlyEquipped) {
+            s.stashGrid[selectedItem.index] = { ...gItem, item: currentlyEquipped };
+          } else {
+            s.stashGrid.splice(selectedItem.index, 1);
+          }
+          setEquippedSlotItem(s, targetSlot, itemToEquip);
+          s.logs.push(`Equipped ${itemToEquip.name} in ${targetSlot}.`);
+          success = true;
+          return;
+        }
+
+        if (selectedItem.source === 'storage' && selectedItem.containerId) {
+          const parentContainer = findEquipmentById(s, selectedItem.containerId);
+          if (!parentContainer || !parentContainer.storageGrid) return;
+          const gItem = parentContainer.storageGrid[selectedItem.index];
+          if (!gItem || gItem.itemType !== 'equipment') return;
+          itemToEquip = gItem.item as Equipment;
+          if (!canEquipInSlot(itemToEquip, targetSlot)) {
+            addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+            return;
+          }
+
+          const currentlyEquipped = getEquippedSlotItem(s, targetSlot);
+          if (currentlyEquipped) {
+            parentContainer.storageGrid[selectedItem.index] = { ...gItem, item: currentlyEquipped };
+          } else {
+            parentContainer.storageGrid.splice(selectedItem.index, 1);
+          }
+          setEquippedSlotItem(s, targetSlot, itemToEquip);
+          s.logs.push(`Equipped ${itemToEquip.name} in ${targetSlot}.`);
+          success = true;
+          return;
+        }
+      });
+      if (success) {
+        setSelectedItem(null);
       }
     }
   };
 
-  const equipGridItem = (
-    source: 'stash' | 'inventory',
-    index: number,
-    targetSlot: 'hands' | 'belt'
-  ) => {
-    doAction((s) => {
-      const sourceGrid = source === 'stash' ? s.stashGrid : s.inventoryGrid;
-      const gItem = sourceGrid[index];
-      if (!gItem || gItem.itemType !== 'equipment') return;
-      
-      const itemToEquip = gItem.item as Equipment;
-      
-      if (targetSlot === 'hands') {
-        if (s.equippedHands) {
-          sourceGrid[index] = { ...gItem, item: s.equippedHands };
-        } else {
-          sourceGrid.splice(index, 1);
-        }
-        s.equippedHands = itemToEquip;
-      } else {
-        if (s.equippedBelt) {
-          sourceGrid[index] = { ...gItem, item: s.equippedBelt };
-        } else {
-          sourceGrid.splice(index, 1);
-        }
-        s.equippedBelt = itemToEquip;
+  const handleEquipDrop = (e: React.DragEvent<HTMLDivElement>, targetSlot: EquipSlotType) => {
+    e.preventDefault();
+    const dataStr = e.dataTransfer.getData('application/json');
+    if (!dataStr || !isStashOrExtracted) return;
+    try {
+      const data = JSON.parse(dataStr);
+      if (data.type === 'grid_item') {
+        const sourceContainerId = data.gridSource === 'stash' ? 'stash' : data.containerId;
+        doAction((s) => {
+          let itemToEquip: Equipment | null = null;
+          if (sourceContainerId === 'stash') {
+            const gItem = s.stashGrid[data.gridIndex];
+            if (!gItem || gItem.itemType !== 'equipment') return;
+            itemToEquip = gItem.item as Equipment;
+            if (!canEquipInSlot(itemToEquip, targetSlot)) {
+              addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+              return;
+            }
+            const current = getEquippedSlotItem(s, targetSlot);
+            if (current) s.stashGrid[data.gridIndex] = { ...gItem, item: current };
+            else s.stashGrid.splice(data.gridIndex, 1);
+          } else if (sourceContainerId) {
+            const eq = findEquipmentById(s, sourceContainerId);
+            if (!eq || !eq.storageGrid) return;
+            const gItem = eq.storageGrid[data.gridIndex];
+            if (!gItem || gItem.itemType !== 'equipment') return;
+            itemToEquip = gItem.item as Equipment;
+            if (!canEquipInSlot(itemToEquip, targetSlot)) {
+              addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+              return;
+            }
+            const current = getEquippedSlotItem(s, targetSlot);
+            if (current) eq.storageGrid[data.gridIndex] = { ...gItem, item: current };
+            else eq.storageGrid.splice(data.gridIndex, 1);
+          }
+          if (itemToEquip) {
+            setEquippedSlotItem(s, targetSlot, itemToEquip);
+            s.logs.push(`Equipped ${itemToEquip.name} in ${targetSlot}.`);
+          }
+        });
+      } else if (data.type === 'item' && ['head', 'chest', 'hands', 'legs', 'shoulder'].includes(data.source)) {
+        const srcSlot = data.source as EquipSlotType;
+        doAction((s) => {
+          const itemToEquip = getEquippedSlotItem(s, srcSlot);
+          if (!itemToEquip) return;
+          if (!canEquipInSlot(itemToEquip, targetSlot)) {
+            addLog(s, `${itemToEquip.name} cannot be equipped in ${targetSlot.toUpperCase()} slot.`);
+            return;
+          }
+          const targetItem = getEquippedSlotItem(s, targetSlot);
+          if (targetItem && !canEquipInSlot(targetItem, srcSlot)) {
+            addLog(s, `${targetItem.name} cannot be swapped into ${srcSlot.toUpperCase()} slot.`);
+            return;
+          }
+          setEquippedSlotItem(s, srcSlot, targetItem);
+          setEquippedSlotItem(s, targetSlot, itemToEquip);
+          s.logs.push(`Equipped ${itemToEquip.name} in ${targetSlot}.`);
+        });
       }
-      
-      s.logs.push(`Equipped ${itemToEquip.name} in ${targetSlot}.`);
-    });
+    } catch {}
   };
 
-  const handleInventoryCellClick = (x: number, y: number) => {
+  const handleStorageCellClickInline = (containerId: string, grid: GridItem[], x: number, y: number) => {
     if (selectedItem) {
-      let newIndex = -1;
+      let placedSuccess = false;
       doAction((s) => {
-        const placed = placeSelectedItemAt(s, selectedItem, 'inventory', x, y);
-        if (placed) {
-          newIndex = s.inventoryGrid.length - 1;
-        }
+        placedSuccess = placeSelectedItemAt(s, selectedItem, containerId, x, y);
       });
-      if (newIndex !== -1) {
-        setSelectedItem({
-          type: selectedItem.type,
-          source: 'inventory',
-          index: newIndex,
-        });
+      if (placedSuccess) {
+        setSelectedItem(null);
       } else {
-        const targetIndex = state.inventoryGrid.findIndex((g) => {
+        const targetIndex = grid.findIndex((g) => {
           const w = g.rotated ? g.height : g.width;
           const h = g.rotated ? g.width : g.height;
           return x >= g.x && x < g.x + w && y >= g.y && y < g.y + h;
         });
         if (targetIndex !== -1) {
-          const gItem = state.inventoryGrid[targetIndex];
+          const gItem = grid[targetIndex];
           setSelectedItem({
             type: gItem.itemType === 'die' ? 'die' : 'item',
-            source: 'inventory',
+            source: 'storage',
+            containerId: containerId,
             index: targetIndex,
           });
         } else {
@@ -110,20 +192,147 @@ export function PlayerPanel({
         }
       }
     } else {
-      const targetIndex = state.inventoryGrid.findIndex((g) => {
+      const targetIndex = grid.findIndex((g) => {
         const w = g.rotated ? g.height : g.width;
         const h = g.rotated ? g.width : g.height;
         return x >= g.x && x < g.x + w && y >= g.y && y < g.y + h;
       });
       if (targetIndex !== -1) {
-        const gItem = state.inventoryGrid[targetIndex];
+        const gItem = grid[targetIndex];
         setSelectedItem({
           type: gItem.itemType === 'die' ? 'die' : 'item',
-          source: 'inventory',
+          source: 'storage',
+          containerId: containerId,
           index: targetIndex,
         });
       }
     }
+  };
+
+  const handleStorageDropInline = (containerId: string, x: number, y: number, dataStr: string) => {
+    try {
+      const data = JSON.parse(dataStr);
+      if (data.type === 'grid_item') {
+        const srcContainerId = data.gridSource === 'stash' ? 'stash' : data.containerId;
+        doAction((s) => {
+          moveGridItem(s, srcContainerId, data.gridIndex, containerId, x, y, data.rotated);
+        });
+      } else if (data.source === 'pending') {
+        doAction((s) => {
+          takeLootItem(s, data.index, data.type, containerId);
+        });
+      } else if (data.source) {
+        doAction((s) => {
+          placeSelectedItemAt(s, data, containerId, x, y);
+        });
+      }
+    } catch {}
+  };
+
+  const renderSlotBox = (slot: EquipSlotType, label: string) => {
+    const item = getEquippedSlotItem(state, slot);
+    
+    const isInvalidEquipSlot = !!selectedItem && (
+      selectedItem.type === 'die' || 
+      (selectedItem.type === 'item' && selectedItemObj && !canEquipInSlot(selectedItemObj as Equipment, slot))
+    );
+
+    const isInvalidStorage = selectedItem?.type === 'item' && (selectedItemObj as Equipment)?.id === item?.id;
+
+    return (
+      <div style={{ flex: 1, marginBottom: '8px' }}>
+        <div className="paper-label" style={{ fontSize: '0.7rem', marginBottom: '2px' }}>
+          [{label}]
+        </div>
+        <div
+          className="paper-inset"
+          style={{
+            minHeight: '48px',
+            padding: '8px',
+            borderRadius: '2px',
+            display: 'flex',
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            gap: '12px',
+            cursor: selectedItem && selectedItem.type === 'item' && isStashOrExtracted && !isInvalidEquipSlot ? 'pointer' : 'default',
+          }}
+          onDragOver={(e) => {
+            if (isInvalidEquipSlot) return;
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onDrop={(e) => {
+            if (!isInvalidEquipSlot) handleEquipDrop(e, slot);
+          }}
+          onClick={(e) => {
+            if (!isInvalidEquipSlot) handleEquipClick(slot);
+          }}
+        >
+          {item ? (
+            <>
+              <div style={{ flexShrink: 0, opacity: isInvalidEquipSlot ? 0.3 : 1 }}>
+                <EquipmentCard
+                  item={item}
+                  source={slot}
+                  index={0}
+                  isEquipped={true}
+                  doAction={doAction}
+                  selectedItem={selectedItem}
+                  selectedItemObj={selectedItemObj}
+                  setSelectedItem={setSelectedItem}
+                />
+              </div>
+              {item.storageSize && (
+                <div style={{ 
+                  borderLeft: '1px dashed rgba(80, 130, 160, 0.3)', 
+                  paddingLeft: '12px',
+                  opacity: isInvalidStorage ? 0.3 : 1,
+                  pointerEvents: isInvalidStorage ? 'none' : 'auto'
+                }}>
+                  <GridContainer
+                    gridSize={item.storageSize}
+                    items={item.storageGrid || []}
+                    cellSize={44}
+                    onCellClick={(x, y) => handleStorageCellClickInline(item.id, item.storageGrid || [], x, y)}
+                    onDropItem={(x, y, dataStr) => handleStorageDropInline(item.id, x, y, dataStr)}
+                    renderItem={(gItem) => (
+                      <GridItemCard
+                        gridItem={gItem}
+                        gridSource="storage"
+                        gridIndex={(item.storageGrid || []).findIndex(i => i.id === gItem.id)}
+                        containerId={item.id}
+                        doAction={doAction}
+                        selectedItem={selectedItem}
+                        setSelectedItem={setSelectedItem}
+                        onRotate={() => {
+                          const index = (item.storageGrid || []).findIndex(i => i.id === gItem.id);
+                          if (index !== -1) {
+                            doAction((s) => {
+                              const container = findEquipmentById(s, item.id);
+                              if (container && container.storageGrid && container.storageGrid[index]) {
+                                const iToMove = container.storageGrid[index];
+                                moveGridItem(s, item.id, index, item.id, iToMove.x, iToMove.y, !iToMove.rotated);
+                              }
+                            });
+                          }
+                        }}
+                      />
+                    )}
+                  />
+                </div>
+              )}
+            </>
+          ) : (
+            <div style={{ 
+              color: '#7a7365', textAlign: 'center', padding: '8px 0', fontSize: '0.7rem', width: '100%',
+              opacity: isInvalidEquipSlot ? 0.3 : 1
+            }}>
+              -- Empty {label} --
+            </div>
+          )}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -189,196 +398,18 @@ export function PlayerPanel({
         </div>
       </div>
 
-
-
-      <div style={{ fontSize: '0.8rem', display: 'flex', flexDirection: 'column', gap: '8px', flex: 1 }}>
-        {/* Equipment: Hands */}
-        <div>
-          <div className="paper-label">
-            [EQUIPMENT: HANDS]
-          </div>
-          <div
-            className="paper-inset"
-            style={{
-              minHeight: '52px',
-              padding: '6px',
-              borderRadius: '2px',
-              cursor: selectedItem && selectedItem.type === 'item' && isStashOrExtracted ? 'pointer' : 'default',
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            onDrop={(e) => handleEquipDrop(e, 'hands')}
-            onClick={() => handleEquipClick('hands')}
-          >
-            {state.equippedHands ? (
-              <div>
-                <EquipmentCard
-                  item={state.equippedHands}
-                  source="hands"
-                  index={0}
-                  isEquipped={true}
-                  doAction={doAction}
-                  selectedItem={selectedItem}
-                  setSelectedItem={setSelectedItem}
-                />
-              </div>
-            ) : (
-              <div style={{ color: '#7a7365', textAlign: 'center', padding: '10px 0', fontSize: '0.75rem' }}>
-                -- Empty Hand Slot --
-              </div>
-            )}
-          </div>
+      {/* Equipment Slots Grid */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginBottom: '12px' }}>
+        <div style={{ display: 'flex', gap: '6px', flexDirection: 'column' }}>
+          {renderSlotBox('head', 'HEAD')}
+          {renderSlotBox('shoulder', 'SHOULDER')}
         </div>
-
-        {/* Equipment: Belt */}
-        <div>
-          <div
-            style={{
-              color: '#59554d',
-              marginBottom: '2px',
-              textTransform: 'uppercase',
-              fontSize: '0.7rem',
-              fontWeight: 'bold',
-            }}
-          >
-            [EQUIPMENT: BELT]
-          </div>
-          <div
-            className="paper-inset"
-            style={{
-              minHeight: '52px',
-              padding: '6px',
-              borderRadius: '2px',
-              cursor: selectedItem && selectedItem.type === 'item' && isStashOrExtracted ? 'pointer' : 'default',
-            }}
-            onDragOver={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-            }}
-            onDrop={(e) => handleEquipDrop(e, 'belt')}
-            onClick={() => handleEquipClick('belt')}
-          >
-            {state.equippedBelt ? (
-              <div>
-                <EquipmentCard
-                  item={state.equippedBelt}
-                  source="belt"
-                  index={0}
-                  isEquipped={true}
-                  doAction={doAction}
-                  selectedItem={selectedItem}
-                  setSelectedItem={setSelectedItem}
-                />
-              </div>
-            ) : (
-              <div style={{ color: '#7a7365', textAlign: 'center', padding: '10px 0', fontSize: '0.75rem' }}>
-                -- Empty Belt Slot --
-              </div>
-            )}
-          </div>
+        <div style={{ display: 'flex', gap: '6px', flexDirection: 'column' }}>
+          {renderSlotBox('chest', 'CHEST')}
+          {renderSlotBox('legs', 'LEGS')}
         </div>
-
-        {/* Inventory Section */}
-        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '4px' }}>
-          <div className="paper-label" style={{ alignSelf: 'flex-start', marginBottom: '6px', width: '100%' }}>
-            <span>[PACK INVENTORY]</span>
-            {state.phase === 'STASH' && state.inventoryGrid.length > 0 && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    doAction(moveAllToStash);
-                  }}
-                  className="paper-button-small"
-                >
-                  Unload to Stash
-                </button>
-            )}
-          </div>
-          
-          <GridContainer
-            gridSize={state.inventorySize}
-            items={state.inventoryGrid}
-            onCellClick={handleInventoryCellClick}
-            onDropItem={(x, y, dataStr) => {
-              try {
-                const data = JSON.parse(dataStr);
-                if (data.type === 'grid_item') {
-                  let newIndex = -1;
-                  doAction((s) => {
-                    moveGridItem(s, data.gridSource, data.gridIndex, 'inventory', x, y, data.rotated);
-                    newIndex = s.inventoryGrid.length - 1;
-                  });
-                  if (newIndex !== -1) {
-                    setSelectedItem({
-                      type: data.isDie ? 'die' : 'item',
-                      source: 'inventory',
-                      index: newIndex,
-                    });
-                  }
-                } else if (data.source === 'pending') {
-                  let newIndex = -1;
-                  doAction((s) => {
-                    takeLootItem(s, data.index, data.type);
-                    newIndex = s.inventoryGrid.length - 1;
-                  });
-                  if (newIndex !== -1) {
-                    setSelectedItem({
-                      type: data.type,
-                      source: 'inventory',
-                      index: newIndex,
-                    });
-                  }
-                } else if (data.source) {
-                  let newIndex = -1;
-                  doAction((s) => {
-                    const placed = placeSelectedItemAt(s, data, 'inventory', x, y);
-                    if (placed) {
-                      newIndex = s.inventoryGrid.length - 1;
-                    }
-                  });
-                  if (newIndex !== -1) {
-                    setSelectedItem({
-                      type: data.type,
-                      source: 'inventory',
-                      index: newIndex,
-                    });
-                  }
-                }
-              } catch {}
-            }}
-            renderItem={(item) => (
-              <GridItemCard
-                gridItem={item}
-                gridSource="inventory"
-                gridIndex={state.inventoryGrid.findIndex(i => i.id === item.id)}
-                doAction={doAction}
-                selectedItem={selectedItem}
-                setSelectedItem={setSelectedItem}
-                onRotate={() => {
-                  const index = state.inventoryGrid.findIndex(i => i.id === item.id);
-                  if (index !== -1) {
-                    let newIndex = -1;
-                    doAction((s) => {
-                      const iToMove = s.inventoryGrid[index];
-                      if (iToMove) {
-                         moveGridItem(s, 'inventory', index, 'inventory', iToMove.x, iToMove.y, !iToMove.rotated);
-                         newIndex = s.inventoryGrid.length - 1;
-                      }
-                    });
-                    if (newIndex !== -1) {
-                      setSelectedItem({
-                        type: item.itemType === 'die' ? 'die' : 'item',
-                        source: 'inventory',
-                        index: newIndex,
-                      });
-                    }
-                  }
-                }}
-              />
-            )}
-          />
+        <div style={{ display: 'flex', gap: '6px', flexDirection: 'column' }}>
+          {renderSlotBox('hands', 'HANDS (ACTIONS ONLY)')}
         </div>
       </div>
     </div>

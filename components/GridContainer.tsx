@@ -74,7 +74,10 @@ export function GridContainer({
           Array.from({ length: gridSize.w }).map((_, x) => (
             <div
               key={`${x}-${y}`}
-              onClick={() => onCellClick?.(x, y)}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCellClick?.(x, y);
+              }}
               onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
@@ -111,6 +114,10 @@ export function GridContainer({
             zIndex: 10,
             boxSizing: 'border-box',
             padding: '2px',
+          }}
+          onClick={(e) => {
+            e.stopPropagation();
+            onCellClick?.(item.x, item.y);
           }}
         >
           {renderItem(item)}

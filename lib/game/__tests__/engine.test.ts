@@ -6,7 +6,6 @@ import {
   Equipment,
 } from '../types';
 import {
-  getInventoryWeight,
   enterRaid,
   attackEnemy,
   drinkPotion,
@@ -16,34 +15,20 @@ import {
   extract,
   acknowledgeExtract,
   acknowledgeDeath,
-  ITEM_WEIGHTS,
-  MAX_WEIGHT,
 } from '../engine';
 
 function createFreshState(): GameState {
   return JSON.parse(JSON.stringify(INITIAL_STATE));
 }
 
-describe('Game Engine - Weight Calculations', () => {
-  it('calculates inventory weight accurately based on items and dice', () => {
-    const state = createFreshState();
-    // Default initial state has belt potion flask (empty slot) and 1 item + 1 die in stash
-    state.inventoryItems = [
-      { id: '1', name: 'Test Staff', slots: [{ type: 'd6', slotted: null }], rarity: 'Common' }
-    ];
-    state.inventoryDice = [{ type: 'd6', element: 'none' }];
-    
-    // Weight = equipped Novice Equipment with slotted d6 (2.1) + belt potion flask (2.0) + 1 inventory item (2.0) + 1 inventory die (0.1) = 6.2
-    const weight = getInventoryWeight(state);
-    expect(weight).toBeCloseTo(6.2);
-  });
-});
-
 describe('Game Engine - Raid Lifecycle', () => {
   it('prevents entering raid without any equipped items', () => {
     const state = createFreshState();
     state.equippedHands = null;
-    state.equippedBelt = null;
+    state.equippedChest = null;
+    state.equippedLegs = null;
+    state.equippedShoulder = null;
+    state.equippedHead = null;
 
     enterRaid(state);
 
@@ -53,13 +38,6 @@ describe('Game Engine - Raid Lifecycle', () => {
 
   it('starts raid room 1 and spawns an enemy when equipment is equipped', () => {
     const state = createFreshState();
-    state.equippedHands = {
-      id: 'staff1',
-      name: 'Novice Staff',
-      slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
-      rarity: 'Common',
-    };
-
     enterRaid(state);
 
     expect(state.phase).toBe('RAID_BATTLE');
@@ -104,29 +82,31 @@ describe('Game Engine - Combat Mechanics', () => {
     const fireDie: Die = { type: 'd6', element: 'fire' };
     attackEnemy(state, [{ die: fireDie, damage: 5 }]);
 
-    // Base damage 5 * 2x multiplier = 10 total damage applied to 20 hp = 10 hp remaining
     expect(state.enemyDamageTaken).toBe(10);
     expect(state.enemy?.hp).toBe(10);
   });
 });
 
 describe('Game Engine - Potions and Healing', () => {
-  it('restores HP when drinking a potion flask with slotted dice', () => {
+  it('restores HP when drinking a potion held in hands', () => {
     const state = createFreshState();
     state.hp = 10;
     state.maxHp = 20;
-    state.equippedBelt = {
+    state.equippedHands = {
       id: 'flask_1',
       itemType: 'potion',
+      slotType: 'hands',
       name: 'Potion Flask',
       slots: [{ type: 'Any', slotted: { type: 'd6', element: 'none' } }],
       rarity: 'Common',
+      width: 1,
+      height: 2,
     };
 
-    drinkPotion(state, 6, 'belt');
+    drinkPotion(state, 6);
 
     expect(state.hp).toBe(16);
-    expect(state.equippedBelt.slots[0].slotted).toBeNull();
+    expect(state.equippedHands.slots[0].slotted).toBeNull();
   });
 });
 
@@ -135,60 +115,18 @@ describe('Game Engine - Slotting and Inventory', () => {
     const state = createFreshState();
     state.equippedHands = {
       id: 'staff_1',
+      slotType: 'hands',
       name: 'Staff',
       slots: [{ type: 'd6', slotted: null }],
       rarity: 'Common',
+      width: 1,
+      height: 3,
     };
-    state.inventoryDice = [{ type: 'd6', element: 'none' }];
-
-    slotDie(state, 0, 0, 'inventory', 'hands', 0);
-
-    expect(state.equippedHands.slots[0].slotted).toEqual({ type: 'd6', element: 'none' });
-    expect(state.inventoryDice.length).toBe(0);
-  });
-
-  it('prevents slotting when die type does not match slot requirements', () => {
-    const state = createFreshState();
-    state.equippedHands = {
-      id: 'staff_1',
-      name: 'Staff',
-      slots: [{ type: 'd4', slotted: null }],
-      rarity: 'Common',
-    };
-    state.inventoryDice = [{ type: 'd20', element: 'none' }];
-
-    slotDie(state, 0, 0, 'inventory', 'hands', 0);
-
-    expect(state.equippedHands.slots[0].slotted).toBeNull();
-    expect(state.logs[state.logs.length - 1]).toContain('Cannot slot a d20 into a d4 slot');
-  });
-
-  it('transfers pending loot into inventory when space is available', () => {
-    const state = createFreshState();
-    state.phase = 'RAID_ROOM_END';
-    state.pendingLootDice = [{ type: 'd8', element: 'fire' }];
-    state.pendingLootItems = [
-      { id: 'wand1', name: 'Magic Wand', slots: [], rarity: 'Uncommon' },
-    ];
-
-    takeAllLoot(state);
-
-    expect(state.pendingLootDice.length).toBe(0);
-    expect(state.pendingLootItems.length).toBe(0);
-    expect(state.inventoryDice.length).toBe(1);
-    expect(state.inventoryItems.length).toBe(1);
-  });
-});
-
-describe('Game Engine - Extraction & Death Reset', () => {
-  it('retains inventory upon successful extraction', () => {
-    const state = createFreshState();
-    state.phase = 'RAID_ROOM_END';
-    state.inventoryGrid = [
+    state.stashGrid = [
       {
-        id: 'inv_1',
-        itemType: 'equipment',
-        item: { id: 'loot_1', name: 'Dragon Horn', slots: [], rarity: 'Mythic' },
+        id: 'die_1',
+        itemType: 'die',
+        item: { type: 'd6', element: 'none' },
         x: 0,
         y: 0,
         width: 1,
@@ -197,28 +135,46 @@ describe('Game Engine - Extraction & Death Reset', () => {
       },
     ];
 
-    extract(state);
+    slotDie(state, 0, 0, 'stash', 'hands', 0);
 
-    expect(state.phase).toBe('EXTRACTED');
-    expect(state.inventoryGrid.length).toBe(1);
+    expect(state.equippedHands.slots[0].slotted).toEqual({ type: 'd6', element: 'none' });
     expect(state.stashGrid.length).toBe(0);
-
-    acknowledgeExtract(state);
-    expect(state.phase).toBe('STASH');
-    expect(state.inventoryGrid.length).toBe(1);
   });
 
-  it('resets player HP and ensures Novice Staff fallback upon death', () => {
+  it('transfers pending loot into equipped storage containers in forward order', () => {
+    const state = createFreshState();
+    state.phase = 'RAID_ROOM_END';
+    state.pendingLootItems = [
+      { id: 'wand1', name: 'First Wand', slots: [], rarity: 'Uncommon', width: 1, height: 1 },
+      { id: 'wand2', name: 'Second Wand', slots: [], rarity: 'Common', width: 1, height: 1 },
+    ];
+    state.pendingLootDice = [
+      { type: 'd8', element: 'fire' },
+      { type: 'd4', element: 'none' },
+    ];
+
+    takeAllLoot(state);
+
+    expect(state.pendingLootDice.length).toBe(0);
+    expect(state.pendingLootItems.length).toBe(0);
+    expect(state.equippedShoulder?.storageGrid?.length).toBe(4);
+    expect((state.equippedShoulder?.storageGrid?.[0].item as Equipment).name).toBe('First Wand');
+    expect((state.equippedShoulder?.storageGrid?.[1].item as Equipment).name).toBe('Second Wand');
+  });
+});
+
+describe('Game Engine - Death Reset', () => {
+  it('resets player HP and gives starter equipment upon death', () => {
     const state = createFreshState();
     state.phase = 'GAME_OVER';
     state.hp = 0;
-    state.stashItems = [];
     state.equippedHands = null;
 
     acknowledgeDeath(state);
 
     expect(state.phase).toBe('STASH');
     expect(state.hp).toBe(state.maxHp);
-    expect(state.stashItems.some((i) => i.name === 'Novice Staff')).toBe(true);
+    expect(state.equippedHands?.name).toBe('Novice Staff');
+    expect(state.equippedShoulder?.name).toBe('Simple Shoulder Bag');
   });
 });

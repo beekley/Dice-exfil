@@ -1,26 +1,30 @@
 'use client';
 
-import { Equipment, GameState } from '@/lib/game/types';
+import { Equipment, EquipSlotType, GameState, Die } from '@/lib/game/types';
 import { slotDie } from '@/lib/game/engine';
 import { getRarityColor, getElementColor } from '@/lib/game/utils/colors';
-import { FlaskConical, Wand2, Dices } from 'lucide-react';
+import { FlaskConical, Wand2, Backpack, Shirt, HardHat, Dices } from 'lucide-react';
 
 export type SelectedItem = {
   type: 'item' | 'die';
-  source: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending' | 'item_slot';
+  source: EquipSlotType | 'stash' | 'storage' | 'pending' | 'item_slot';
   index: number;
-  itemSource?: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending';
+  containerId?: string;
+  itemSource?: string;
   itemIndex?: number;
+  itemContainerId?: string;
 };
 
 export interface EquipmentCardProps {
   item: Equipment;
-  source: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending';
+  source: EquipSlotType | 'stash' | 'storage' | 'pending';
   index: number;
+  containerId?: string;
   isEquipped: boolean;
   doAction: (actionFn: (s: GameState) => void) => void;
   onDoubleClick?: () => void;
   selectedItem: SelectedItem | null;
+  selectedItemObj?: Equipment | Die | null;
   setSelectedItem: (item: SelectedItem | null) => void;
   isGridItem?: boolean;
   rotated?: boolean;
@@ -30,9 +34,11 @@ export function EquipmentCard({
   item,
   source,
   index,
+  containerId,
   doAction,
   onDoubleClick,
   selectedItem,
+  selectedItemObj,
   setSelectedItem,
   isGridItem,
   rotated,
@@ -40,7 +46,16 @@ export function EquipmentCard({
   const isSelected =
     selectedItem?.type === 'item' &&
     selectedItem.source === source &&
-    selectedItem.index === index;
+    selectedItem.index === index &&
+    selectedItem.containerId === containerId;
+
+  const getItemIcon = () => {
+    if (item.itemType === 'potion') return <FlaskConical size={14} />;
+    if (item.itemType === 'bag' || item.slotType === 'shoulder') return <Backpack size={14} />;
+    if (item.slotType === 'chest') return <Shirt size={14} />;
+    if (item.slotType === 'head') return <HardHat size={14} />;
+    return <Wand2 size={14} />;
+  };
 
   return (
     <div
@@ -50,20 +65,20 @@ export function EquipmentCard({
           'application/json',
           JSON.stringify(
             isGridItem 
-            ? { type: 'grid_item', gridSource: source, gridIndex: index }
-            : { type: 'item', source, index }
+            ? { type: 'grid_item', gridSource: source, gridIndex: index, containerId }
+            : { type: 'item', source, index, containerId }
           )
         )
       }
       onDoubleClick={onDoubleClick}
       onClick={(e) => {
-        if (selectedItem && (selectedItem.source !== source || selectedItem.index !== index)) {
+        if (selectedItem && (selectedItem.source !== source || selectedItem.index !== index || selectedItem.containerId !== containerId)) {
           // Allow click to bubble to cell click in GridContainer
           return;
         }
         e.stopPropagation();
         if (!selectedItem || selectedItem.type !== 'die') {
-          setSelectedItem(isSelected ? null : { type: 'item', source, index });
+          setSelectedItem(isSelected ? null : { type: 'item', source, index, containerId });
         }
       }}
       style={{
@@ -85,8 +100,13 @@ export function EquipmentCard({
       }}
     >
       <div style={{ color: getRarityColor(item.rarity), marginBottom: rotated ? '0' : '6px', marginRight: rotated ? '6px' : '0', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '4px' }}>
-        {item.itemType === 'potion' ? <FlaskConical size={14} /> : <Wand2 size={14} />}
+        {getItemIcon()}
         <span>{item.name}</span>
+        {item.storageGrid && (
+          <span style={{ fontSize: '0.65rem', color: '#59554d', marginLeft: 'auto' }}>
+            [{item.storageSize?.w}×{item.storageSize?.h}]
+          </span>
+        )}
       </div>
       <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
         {item.slots.map((slot, i) => {
@@ -95,7 +115,13 @@ export function EquipmentCard({
             selectedItem.source === 'item_slot' &&
             selectedItem.index === i &&
             selectedItem.itemSource === source &&
-            selectedItem.itemIndex === index;
+            selectedItem.itemIndex === index &&
+            selectedItem.itemContainerId === containerId;
+
+          const isInvalidTarget = selectedItem && (
+            selectedItem.type === 'item' ||
+            (selectedItem.type === 'die' && slot.type !== 'Any' && selectedItemObj && (selectedItemObj as Die).type !== slot.type)
+          );
 
           return (
             <div
@@ -111,7 +137,7 @@ export function EquipmentCard({
                 if (!dataStr) return;
                 try {
                   const data = JSON.parse(dataStr);
-                  if (data.type === 'die') {
+                  if (data.type === 'die' && (slot.type === 'Any' || slot.type === data.dieType)) {
                     doAction((s) =>
                       slotDie(
                         s,
@@ -120,8 +146,10 @@ export function EquipmentCard({
                         data.source,
                         source,
                         index,
+                        containerId,
                         data.itemSource,
-                        data.itemIndex
+                        data.itemIndex,
+                        data.itemContainerId
                       )
                     );
                   }
@@ -129,6 +157,8 @@ export function EquipmentCard({
               }}
               onClick={(e) => {
                 e.stopPropagation();
+                if (isInvalidTarget) return;
+
                 if (selectedItem && selectedItem.type === 'die') {
                   doAction((s) =>
                     slotDie(
@@ -138,8 +168,10 @@ export function EquipmentCard({
                       selectedItem.source as any,
                       source,
                       index,
+                      containerId,
                       selectedItem.itemSource as any,
-                      selectedItem.itemIndex
+                      selectedItem.itemIndex,
+                      selectedItem.itemContainerId
                     )
                   );
                   setSelectedItem(null);
@@ -153,24 +185,29 @@ export function EquipmentCard({
                           index: i,
                           itemSource: source,
                           itemIndex: index,
+                          itemContainerId: containerId,
                         }
                   );
                 }
               }}
               style={{
-                padding: '2px 6px',
-                border: isSlotDieSelected ? '2px solid #b45309' : '1px dashed #8c8375',
-                borderRadius: '2px',
-                background: slot.slotted ? '#ffffff' : '#ede8dc',
-                fontSize: '0.75rem',
-                cursor: 'pointer',
-                display: 'inline-flex',
+                width: '40px',
+                height: '40px',
+                border: isSlotDieSelected ? '2px solid #b45309' : '1px dashed rgba(80, 130, 160, 0.5)',
+                borderRadius: '0px',
+                background: slot.slotted ? (isSlotDieSelected ? '#faedd0' : '#ede8dc') : 'transparent',
+                opacity: isInvalidTarget ? 0.3 : 1,
+                pointerEvents: isInvalidTarget ? 'none' : 'auto',
+                display: 'flex',
                 alignItems: 'center',
-                gap: '3px',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                boxSizing: 'border-box',
+                position: 'relative',
               }}
             >
               {slot.slotted ? (
-                <span
+                <div
                   draggable={true}
                   onDragStart={(e) => {
                     e.stopPropagation();
@@ -182,25 +219,28 @@ export function EquipmentCard({
                         index: i,
                         itemSource: source,
                         itemIndex: index,
+                        itemContainerId: containerId,
                       })
                     );
                   }}
                   style={{
-                    color:
-                      slot.slotted.element === 'none'
-                        ? '#b45309'
-                        : getElementColor(slot.slotted.element),
+                    color: slot.slotted.element === 'none' ? '#b45309' : getElementColor(slot.slotted.element),
                     fontWeight: 'bold',
-                    display: 'inline-flex',
+                    display: 'flex',
                     alignItems: 'center',
+                    justifyContent: 'center',
                     gap: '2px',
+                    fontSize: '0.8rem',
+                    width: '100%',
+                    height: '100%',
                   }}
                 >
-                  <Dices size={12} />
                   {slot.slotted.type}
-                </span>
+                </div>
               ) : (
-                <span style={{ color: '#7a7365' }}>[{slot.type === 'Any' ? 'Any' : slot.type} slot]</span>
+                <div style={{ color: 'rgba(80, 130, 160, 0.4)', fontSize: '0.6rem', textAlign: 'center', lineHeight: '1' }}>
+                  {slot.type}
+                </div>
               )}
             </div>
           );
@@ -209,3 +249,4 @@ export function EquipmentCard({
     </div>
   );
 }
+

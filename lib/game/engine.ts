@@ -1,4 +1,4 @@
-import { GameState, DieType, Equipment, Rarity, EquipmentSlot, Die, ElementType, GridItem } from './types';
+import { GameState, DieType, Equipment, Rarity, EquipmentSlot, Die, ElementType, GridItem, EquipSlotType } from './types';
 import { DICE_DATA, generateRandomElement } from './data/dice';
 import { MONSTER_DATA } from './data/monsters';
 import { LOOT_DATA } from './data/loot';
@@ -104,7 +104,7 @@ export const enemiesByRoom = (roomNum: number) => {
 };
 
 export function enterRaid(state: GameState) {
-  if (!state.equippedHands && !state.equippedBelt) {
+  if (!state.equippedHands) {
     addLog(state, 'You need to equip an item first.');
     return;
   }
@@ -175,8 +175,8 @@ export function attackEnemy(state: GameState, attacks: {die: Die, damage: number
   }
 }
 
-export function drinkPotion(state: GameState, healAmount: number, equipmentSource: 'hands' | 'belt') {
-  const item = equipmentSource === 'hands' ? state.equippedHands : state.equippedBelt;
+export function drinkPotion(state: GameState, healAmount: number) {
+  const item = state.equippedHands;
   if (!item || item.itemType !== 'potion' || !item.slots.some(s => s.slotted)) {
     addLog(state, `Your flask is empty.`);
     return;
@@ -201,7 +201,8 @@ export function drinkPotion(state: GameState, healAmount: number, equipmentSourc
     slot.slotted = null;
   }
   
-  const healed = state.hp - oldHp;
+  const healed = Math.min(state.maxHp - state.hp, healAmount);
+  state.hp += healed;
   state.playerHealAmount = healed > 0 ? healed : null;
   state.playerDamageTaken = null;
   addLog(state, `You drank the potion and healed for ${healed} HP!`);
@@ -242,68 +243,51 @@ export function slotDie(
   state: GameState, 
   dieIndex: number, 
   slotIndex: number, 
-  source: 'pending' | 'inventory' | 'stash' | 'item_slot',
-  targetEquipmentSource: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending' = 'hands',
+  source: string,
+  targetEquipmentSource: string,
   targetEquipmentIndex: number = 0,
-  sourceEquipmentSource?: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending',
-  sourceEquipmentIndex?: number
+  targetContainerId?: string,
+  sourceEquipmentSource?: string,
+  sourceEquipmentIndex?: number,
+  sourceContainerId?: string
 ) {
-  let targetSlot: EquipmentSlot | null = null;
-  let targetEquipmentName = '';
-  let targetEquipment: Equipment | null = null;
-  if (targetEquipmentSource === 'hands') {
-    targetEquipment = state.equippedHands;
-  } else if (targetEquipmentSource === 'belt') {
-    targetEquipment = state.equippedBelt;
-  } else if (targetEquipmentSource === 'inventory') {
-    targetEquipment = state.inventoryGrid[targetEquipmentIndex]?.item as Equipment;
-  } else if (targetEquipmentSource === 'stash') {
-    targetEquipment = state.stashGrid[targetEquipmentIndex]?.item as Equipment;
-  } else if (targetEquipmentSource === 'pending') {
-    targetEquipment = state.pendingLootItems[targetEquipmentIndex];
-  }
+  const getEquipmentAt = (src: string, idx: number, cid?: string): Equipment | null => {
+    if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(src)) {
+      return getEquippedSlotItem(state, src as EquipSlotType);
+    }
+    if (src === 'stash') return state.stashGrid[idx]?.item as Equipment;
+    if (src === 'storage' && cid) {
+      const eq = findEquipmentById(state, cid);
+      if (eq && eq.storageGrid) return eq.storageGrid[idx]?.item as Equipment;
+    }
+    if (src === 'pending') return state.pendingLootItems[idx];
+    return null;
+  };
+
+  const targetEquipment = getEquipmentAt(targetEquipmentSource, targetEquipmentIndex, targetContainerId);
   if (!targetEquipment) return;
-  targetSlot = targetEquipment.slots[slotIndex];
-  targetEquipmentName = targetEquipment.name;
-  
+  const targetSlot = targetEquipment.slots[slotIndex];
+  if (!targetSlot) return;
+
   if (source === 'item_slot') {
-    let sourceSlot: EquipmentSlot | null = null;
-    let sourceEquipment: Equipment | null = null;
-    if (sourceEquipmentSource === 'hands') sourceEquipment = state.equippedHands;
-    else if (sourceEquipmentSource === 'belt') sourceEquipment = state.equippedBelt;
-    else if (sourceEquipmentSource === 'inventory') sourceEquipment = state.inventoryGrid[sourceEquipmentIndex!]?.item as Equipment;
-    else if (sourceEquipmentSource === 'stash') sourceEquipment = state.stashGrid[sourceEquipmentIndex!]?.item as Equipment;
-    else if (sourceEquipmentSource === 'pending') sourceEquipment = state.pendingLootItems[sourceEquipmentIndex!];
-    
+    if (!sourceEquipmentSource) return;
+    const sourceEquipment = getEquipmentAt(sourceEquipmentSource, sourceEquipmentIndex || 0, sourceContainerId);
     if (!sourceEquipment) return;
-    if (sourceEquipmentSource === targetEquipmentSource && dieIndex === slotIndex && sourceEquipmentIndex === targetEquipmentIndex) return;
     
-    sourceSlot = sourceEquipment.slots[dieIndex];
+    if (sourceEquipmentSource === targetEquipmentSource && dieIndex === slotIndex && sourceEquipmentIndex === targetEquipmentIndex && sourceContainerId === targetContainerId) return;
     
+    const sourceSlot = sourceEquipment.slots[dieIndex];
     if (!sourceSlot || !sourceSlot.slotted) return;
     
     const die = sourceSlot.slotted;
-    if (targetSlot.type !== 'Any' && targetSlot.type !== die.type && !(targetSlot.type === 'd6' && die.type === 'd6+1')) {
+    if (targetSlot.type !== 'Any' && targetSlot.type !== die.type) {
       addLog(state, `Cannot slot a ${die.type} into a ${targetSlot.type} slot.`);
       return;
     }
     
     const targetSlotted = targetSlot.slotted;
-    
-    const isTargetLocal = targetEquipmentSource === 'hands' || targetEquipmentSource === 'belt' || targetEquipmentSource === 'inventory';
-    const isSourceLocal = sourceEquipmentSource === 'hands' || sourceEquipmentSource === 'belt' || sourceEquipmentSource === 'inventory';
-    
-    let weightIncrease = 0;
-    if (isTargetLocal && !isSourceLocal && !targetSlotted) {
-      weightIncrease = ITEM_WEIGHTS.die;
-    } else if (!isTargetLocal && isSourceLocal && targetSlotted) {
-      weightIncrease = ITEM_WEIGHTS.die;
-    }
-
-
-
     if (targetSlotted) {
-      if (sourceSlot.type !== 'Any' && sourceSlot.type !== targetSlotted.type && !(sourceSlot.type === 'd6' && targetSlotted.type === 'd6+1')) {
+      if (sourceSlot.type !== 'Any' && sourceSlot.type !== targetSlotted.type) {
         addLog(state, `Cannot swap, ${targetSlotted.type} doesn't fit in ${sourceSlot.type} slot.`);
         return;
       }
@@ -311,7 +295,6 @@ export function slotDie(
     
     sourceEquipment.slots[dieIndex].slotted = targetSlotted;
     targetEquipment.slots[slotIndex].slotted = die;
-    
     addLog(state, `Swapped dice.`);
     return;
   }
@@ -319,24 +302,23 @@ export function slotDie(
   // Handle slotting loose dice from grid/pending
   let die: Die | null = null;
   let sourceGrid: GridItem[] | null = null;
+  
   if (source === 'pending') {
     die = state.pendingLootDice[dieIndex];
   } else if (source === 'stash') {
     sourceGrid = state.stashGrid;
     die = sourceGrid[dieIndex]?.item as Die;
-  } else if (source === 'inventory') {
-    sourceGrid = state.inventoryGrid;
-    die = sourceGrid[dieIndex]?.item as Die;
+  } else if (source === 'storage' && sourceContainerId) {
+    const eq = findEquipmentById(state, sourceContainerId);
+    if (eq && eq.storageGrid) {
+      sourceGrid = eq.storageGrid;
+      die = sourceGrid[dieIndex]?.item as Die;
+    }
   }
 
   if (!die) return;
   
-  const isTargetLocal = targetEquipmentSource === 'hands' || targetEquipmentSource === 'belt' || targetEquipmentSource === 'inventory';
-  const isSourceExternal = source === 'pending' || source === 'stash';
-  
-
-  
-  if (targetSlot.type !== 'Any' && targetSlot.type !== die.type && !(targetSlot.type === 'd6' && die.type === 'd6+1')) {
+  if (targetSlot.type !== 'Any' && targetSlot.type !== die.type) {
     addLog(state, `Cannot slot a ${die.type} into a ${targetSlot.type} slot.`);
     return;
   }
@@ -357,26 +339,43 @@ export function slotDie(
   }
   
   targetEquipment.slots[slotIndex].slotted = die;
-  
   if (oldSlotted) {
     addLog(state, `Swapped ${die.type} with ${oldSlotted.type}.`);
   } else {
-    addLog(state, `You slotted a ${die.type} into your ${targetEquipmentName}.`);
+    addLog(state, `You slotted a ${die.type} into your ${targetEquipment.name}.`);
   }
 }
 
 export function moveGridItem(
   state: GameState, 
-  source: 'stash' | 'inventory', 
+  source: string, 
   sourceIndex: number, 
-  target: 'stash' | 'inventory', 
+  target: string, 
   targetX: number, 
   targetY: number, 
   rotated: boolean
 ) {
-  const sourceGrid = source === 'stash' ? state.stashGrid : state.inventoryGrid;
-  const targetGrid = target === 'stash' ? state.stashGrid : state.inventoryGrid;
-  const targetSize = target === 'stash' ? state.stashSize : state.inventorySize;
+  let sourceGrid: GridItem[] | null = null;
+  if (source === 'stash') sourceGrid = state.stashGrid;
+  else {
+    const eq = findEquipmentById(state, source);
+    if (eq && eq.storageGrid) sourceGrid = eq.storageGrid;
+  }
+
+  let targetGrid: GridItem[] | null = null;
+  let targetSize: { w: number, h: number } | null = null;
+  if (target === 'stash') {
+    targetGrid = state.stashGrid;
+    targetSize = state.stashSize;
+  } else {
+    const eq = findEquipmentById(state, target);
+    if (eq && eq.storageGrid && eq.storageSize) {
+      targetGrid = eq.storageGrid;
+      targetSize = eq.storageSize;
+    }
+  }
+
+  if (!sourceGrid || !targetGrid || !targetSize) return;
   
   const itemToMove = sourceGrid[sourceIndex];
   if (!itemToMove) return;
@@ -407,22 +406,24 @@ export function moveGridItem(
 export function takeAllLoot(state: GameState) {
   if (state.phase !== 'RAID_ROOM_END') return;
   
+  // Try to put everything in stash for now (simplification)
+  const targetGrid = state.stashGrid;
+  const targetSize = state.stashSize;
+
   // Loot items
   for (let i = state.pendingLootItems.length - 1; i >= 0; i--) {
      const st = state.pendingLootItems[i];
      const itemW = st.width || 1;
      const itemH = st.height || 1;
 
-
-
-     const space = findAvailableSpace(state.inventoryGrid, itemW, itemH, state.inventorySize.w, state.inventorySize.h);
+     const space = findAvailableSpace(targetGrid, itemW, itemH, targetSize.w, targetSize.h);
      if (!space) {
         addLog(state, `No grid space for ${st.name}!`);
         continue;
      }
 
      state.pendingLootItems.splice(i, 1);
-     state.inventoryGrid.push({
+     targetGrid.push({
        id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2),
        itemType: 'equipment',
        item: st,
@@ -437,15 +438,14 @@ export function takeAllLoot(state: GameState) {
   
   // Loot dice
   for (let i = state.pendingLootDice.length - 1; i >= 0; i--) {
-
      const die = state.pendingLootDice[i];
-     const space = findAvailableSpace(state.inventoryGrid, 1, 1, state.inventorySize.w, state.inventorySize.h);
+     const space = findAvailableSpace(targetGrid, 1, 1, targetSize.w, targetSize.h);
      if (!space) {
         addLog(state, `No grid space for ${die.type} die!`);
         continue;
      }
      state.pendingLootDice.splice(i, 1);
-     state.inventoryGrid.push({
+     targetGrid.push({
        id: 'inv_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
        itemType: 'die',
        item: die,
@@ -455,62 +455,44 @@ export function takeAllLoot(state: GameState) {
        height: 1,
        rotated: false
      });
-     addLog(state, `You put a ${die.type} die in your inventory.`);
+     addLog(state, `You picked up a ${die.type} die.`);
   }
 }
 
-export function moveAllToStash(state: GameState) {
-  if (state.phase !== 'STASH') return;
-  
-  const toMove = [...state.inventoryGrid];
-  state.inventoryGrid = [];
 
-  for (const gItem of toMove) {
-    const space = findAvailableSpace(state.stashGrid, gItem.width, gItem.height, state.stashSize.w, state.stashSize.h, gItem.rotated);
-    if (!space) {
-      addLog(state, 'Stash grid is full! Dropping item.');
-      continue;
-    }
-    gItem.x = space.x;
-    gItem.y = space.y;
-    state.stashGrid.push(gItem);
-  }
-}
 
-export function takeStashItem(state: GameState, itemIndex: number) {
-  if (state.phase !== 'STASH') return;
-  const gItem = state.stashGrid[itemIndex];
-  if (!gItem) return;
-  
 
-  
-  const space = findAvailableSpace(state.inventoryGrid, gItem.width, gItem.height, state.inventorySize.w, state.inventorySize.h, gItem.rotated);
-  if (!space) {
-    addLog(state, 'Inventory grid is full!');
-    return;
-  }
-  
-  state.stashGrid.splice(itemIndex, 1);
-  gItem.x = space.x;
-  gItem.y = space.y;
-  state.inventoryGrid.push(gItem);
-}
 
-export function takeLootItem(state: GameState, itemIndex: number, type: 'item' | 'die') {
+export function takeLootItem(state: GameState, itemIndex: number, type: 'item' | 'die', containerId: string = 'stash') {
   if (state.phase !== 'RAID_ROOM_END') return;
-  if (type === 'item') {
 
+  let targetGrid: GridItem[] | null = null;
+  let targetSize: { w: number, h: number } | null = null;
+  if (containerId === 'stash') {
+    targetGrid = state.stashGrid;
+    targetSize = state.stashSize;
+  } else {
+    const eq = findEquipmentById(state, containerId);
+    if (eq && eq.storageGrid && eq.storageSize) {
+      targetGrid = eq.storageGrid;
+      targetSize = eq.storageSize;
+    }
+  }
+
+  if (!targetGrid || !targetSize) return;
+
+  if (type === 'item') {
      const st = state.pendingLootItems[itemIndex];
      if (!st) return;
      const itemW = st.width || 1;
      const itemH = st.height || 1;
-     const space = findAvailableSpace(state.inventoryGrid, itemW, itemH, state.inventorySize.w, state.inventorySize.h);
+     const space = findAvailableSpace(targetGrid, itemW, itemH, targetSize.w, targetSize.h);
      if (!space) {
-       addLog(state, 'Inventory grid is full!');
+       addLog(state, 'Target grid is full!');
        return;
      }
      state.pendingLootItems.splice(itemIndex, 1);
-     state.inventoryGrid.push({
+     targetGrid.push({
        id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2),
        itemType: 'equipment',
        item: st,
@@ -522,16 +504,15 @@ export function takeLootItem(state: GameState, itemIndex: number, type: 'item' |
      });
      addLog(state, `You picked up ${st.name}.`);
   } else {
-
      const die = state.pendingLootDice[itemIndex];
      if (!die) return;
-     const space = findAvailableSpace(state.inventoryGrid, 1, 1, state.inventorySize.w, state.inventorySize.h);
+     const space = findAvailableSpace(targetGrid, 1, 1, targetSize.w, targetSize.h);
      if (!space) {
-       addLog(state, 'Inventory grid is full!');
+       addLog(state, 'Target grid is full!');
        return;
      }
      state.pendingLootDice.splice(itemIndex, 1);
-     state.inventoryGrid.push({
+     targetGrid.push({
        id: 'inv_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
        itemType: 'die',
        item: die,
@@ -541,7 +522,7 @@ export function takeLootItem(state: GameState, itemIndex: number, type: 'item' |
        height: 1,
        rotated: false
      });
-     addLog(state, `You put a ${die.type} die in your inventory.`);
+     addLog(state, `You picked up a ${die.type} die.`);
   }
 }
 
@@ -566,7 +547,7 @@ export function extract(state: GameState) {
   
   state.lastExtraction = {
     enemies: [...state.enemiesDefeated],
-    items: state.inventoryGrid.filter(g => g.itemType === 'equipment').map(g => g.item as Equipment)
+    items: []
   };
   
   state.phase = 'EXTRACTED';
@@ -595,7 +576,10 @@ export function acknowledgeDeath(state: GameState) {
   if (state.phase !== 'GAME_OVER') return;
   
   state.equippedHands = null;
-  state.inventoryGrid = [];
+  state.equippedChest = null;
+  state.equippedLegs = null;
+  state.equippedHead = null;
+  state.equippedShoulder = null;
   state.hp = state.maxHp;
   state.playerDamageTaken = null;
   state.enemyDamageTaken = null;
@@ -619,9 +603,11 @@ export function acknowledgeExtract(state: GameState) {
 function ensureNoviceEquipment(state: GameState) {
   const allItems = [
     state.equippedHands,
-    state.equippedBelt,
+    state.equippedChest,
+    state.equippedLegs,
+    state.equippedHead,
+    state.equippedShoulder,
     ...state.stashGrid.filter(g => g.itemType === 'equipment').map(g => g.item as Equipment),
-    ...state.inventoryGrid.filter(g => g.itemType === 'equipment').map(g => g.item as Equipment),
   ].filter(i => i !== null);
 
   const hasStaff = allItems.some(i => i.itemType !== 'potion' && !i.name.toLowerCase().includes('potion') && !i.name.toLowerCase().includes('flask'));
@@ -656,21 +642,48 @@ export function placeSelectedItemAt(
   state: GameState,
   selectedItem: {
     type: 'item' | 'die';
-    source: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending' | 'item_slot';
+    source: string;
     index: number;
-    itemSource?: 'hands' | 'belt' | 'inventory' | 'stash' | 'pending';
+    containerId?: string;
+    itemSource?: string;
     itemIndex?: number;
+    itemContainerId?: string;
   },
-  targetGridName: 'stash' | 'inventory',
+  targetContainerId: string,
   targetX: number,
   targetY: number
 ): boolean {
-  const targetGrid = targetGridName === 'stash' ? state.stashGrid : state.inventoryGrid;
-  const targetSize = targetGridName === 'stash' ? state.stashSize : state.inventorySize;
+  if (state.phase !== 'STASH' && state.phase !== 'EXTRACTED' && state.phase !== 'RAID_ROOM_END') return false;
 
-  // Case 1: Item or die is already in stashGrid or inventoryGrid
-  if (selectedItem.source === 'stash' || selectedItem.source === 'inventory') {
-    const sourceGrid = selectedItem.source === 'stash' ? state.stashGrid : state.inventoryGrid;
+  let targetGrid: GridItem[] | null = null;
+  let targetSize: { w: number, h: number } | null = null;
+  let targetGridName = '';
+
+  if (targetContainerId === 'stash') {
+    targetGrid = state.stashGrid;
+    targetSize = state.stashSize;
+    targetGridName = 'stash';
+  } else {
+    const eq = findEquipmentById(state, targetContainerId);
+    if (eq && eq.storageGrid && eq.storageSize) {
+      targetGrid = eq.storageGrid;
+      targetSize = eq.storageSize;
+      targetGridName = eq.name;
+    }
+  }
+
+  if (!targetGrid || !targetSize) return false;
+
+  // Case 1: Item or die is already in stashGrid or a storage grid
+  if (selectedItem.source === 'stash' || selectedItem.source === 'storage') {
+    let sourceGrid: GridItem[] | null = null;
+    if (selectedItem.source === 'stash') sourceGrid = state.stashGrid;
+    else if (selectedItem.containerId) {
+      const eq = findEquipmentById(state, selectedItem.containerId);
+      if (eq && eq.storageGrid) sourceGrid = eq.storageGrid;
+    }
+    
+    if (!sourceGrid) return false;
     const gItem = sourceGrid[selectedItem.index];
     if (!gItem) return false;
 
@@ -689,8 +702,6 @@ export function placeSelectedItemAt(
       return false;
     }
 
-
-
     // Perform move
     sourceGrid.splice(selectedItem.index, 1);
     gItem.x = targetX;
@@ -699,9 +710,10 @@ export function placeSelectedItemAt(
     return true;
   }
 
-  // Case 2: Equipped item in hands or belt
-  if (selectedItem.source === 'hands' || selectedItem.source === 'belt') {
-    const item = selectedItem.source === 'hands' ? state.equippedHands : state.equippedBelt;
+  // Case 2: Unequipping an item
+  if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.source)) {
+    const slot = selectedItem.source as EquipSlotType;
+    const item = getEquippedSlotItem(state, slot);
     if (!item) return false;
 
     const w = item.width || 1;
@@ -717,8 +729,7 @@ export function placeSelectedItemAt(
       return false;
     }
 
-    if (selectedItem.source === 'hands') state.equippedHands = null;
-    else state.equippedBelt = null;
+    setEquippedSlotItem(state, slot, null);
 
     targetGrid.push({
       id: 'grid_eq_' + Date.now() + Math.random(),
@@ -753,8 +764,6 @@ export function placeSelectedItemAt(
         return false;
       }
 
-
-
       state.pendingLootItems.splice(selectedItem.index, 1);
       targetGrid.push({
         id: 'grid_pending_' + Date.now() + Math.random(),
@@ -781,8 +790,6 @@ export function placeSelectedItemAt(
         return false;
       }
 
-
-
       state.pendingLootDice.splice(selectedItem.index, 1);
       targetGrid.push({
         id: 'grid_die_' + Date.now() + Math.random(),
@@ -800,14 +807,8 @@ export function placeSelectedItemAt(
   }
 
   // Case 4: Slotted die in equipment slot
-  if (selectedItem.source === 'item_slot') {
-    let sourceEquipment: Equipment | null = null;
-    if (selectedItem.itemSource === 'hands') sourceEquipment = state.equippedHands;
-    else if (selectedItem.itemSource === 'belt') sourceEquipment = state.equippedBelt;
-    else if (selectedItem.itemSource === 'inventory') sourceEquipment = state.inventoryGrid[selectedItem.itemIndex!]?.item as Equipment;
-    else if (selectedItem.itemSource === 'stash') sourceEquipment = state.stashGrid[selectedItem.itemIndex!]?.item as Equipment;
-    else if (selectedItem.itemSource === 'pending') sourceEquipment = state.pendingLootItems[selectedItem.itemIndex!];
-
+  if (selectedItem.source === 'item_slot' && selectedItem.itemContainerId) {
+    const sourceEquipment = findEquipmentById(state, selectedItem.itemContainerId);
     if (!sourceEquipment) return false;
     const slot = sourceEquipment.slots[selectedItem.index];
     if (!slot || !slot.slotted) return false;
@@ -836,5 +837,97 @@ export function placeSelectedItemAt(
   }
 
   return false;
+}
+
+export function canEquipInSlot(item: Equipment, slot: EquipSlotType): boolean {
+  if (item.slotType !== slot) return false;
+  if (slot === 'hands' && item.itemType !== 'weapon' && item.itemType !== 'potion') return false;
+  return true;
+}
+
+export function getSelectedItemObj(
+  state: GameState,
+  selectedItem: {
+    type: 'item' | 'die';
+    source: string;
+    index: number;
+    containerId?: string;
+  } | null
+): Equipment | Die | null {
+  if (!selectedItem) return null;
+  if (selectedItem.source === 'pending') {
+    if (selectedItem.type === 'item') return state.pendingLootItems[selectedItem.index];
+    if (selectedItem.type === 'die') return state.pendingLootDice[selectedItem.index];
+  }
+  if (selectedItem.source === 'stash') {
+    const gItem = state.stashGrid[selectedItem.index];
+    return gItem ? gItem.item : null;
+  }
+  if (selectedItem.source === 'storage' && selectedItem.containerId) {
+    const eq = findEquipmentById(state, selectedItem.containerId);
+    if (eq && eq.storageGrid) {
+      const gItem = eq.storageGrid[selectedItem.index];
+      return gItem ? gItem.item : null;
+    }
+  }
+  if (selectedItem.source === 'item_slot' && selectedItem.containerId) {
+    const eq = findEquipmentById(state, selectedItem.containerId);
+    if (eq && eq.slots[selectedItem.index]) {
+      return eq.slots[selectedItem.index].slotted;
+    }
+  }
+  if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.source)) {
+    return getEquippedSlotItem(state, selectedItem.source as EquipSlotType);
+  }
+  return null;
+}
+
+export function getEquippedSlotItem(state: GameState, slot: EquipSlotType): Equipment | null {
+  if (slot === 'head') return state.equippedHead;
+  if (slot === 'chest') return state.equippedChest;
+  if (slot === 'hands') return state.equippedHands;
+  if (slot === 'legs') return state.equippedLegs;
+  if (slot === 'shoulder') return state.equippedShoulder;
+  return null;
+}
+
+export function setEquippedSlotItem(state: GameState, slot: EquipSlotType, item: Equipment | null) {
+  if (slot === 'head') state.equippedHead = item;
+  else if (slot === 'chest') state.equippedChest = item;
+  else if (slot === 'hands') state.equippedHands = item;
+  else if (slot === 'legs') state.equippedLegs = item;
+  else if (slot === 'shoulder') state.equippedShoulder = item;
+}
+
+export function findEquipmentById(state: GameState, id: string): Equipment | null {
+  const searchInEquipment = (eq: Equipment | null): Equipment | null => {
+    if (!eq) return null;
+    if (eq.id === id) return eq;
+    if (eq.storageGrid) {
+      for (const gItem of eq.storageGrid) {
+        if (gItem.itemType === 'equipment') {
+          const res = searchInEquipment(gItem.item as Equipment);
+          if (res) return res;
+        }
+      }
+    }
+    return null;
+  };
+
+  const slots: EquipSlotType[] = ['head', 'chest', 'hands', 'legs', 'shoulder'];
+  for (const slot of slots) {
+    const eq = getEquippedSlotItem(state, slot);
+    const res = searchInEquipment(eq);
+    if (res) return res;
+  }
+
+  for (const gItem of state.stashGrid) {
+    if (gItem.itemType === 'equipment') {
+      const res = searchInEquipment(gItem.item as Equipment);
+      if (res) return res;
+    }
+  }
+
+  return null;
 }
 

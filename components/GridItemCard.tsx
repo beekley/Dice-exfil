@@ -1,14 +1,15 @@
 'use client';
 
-import { GridItem, GameState, Equipment, Die } from '@/lib/game/types';
+import { GridItem, GameState, Equipment, Die, EquipSlotType } from '@/lib/game/types';
 import { EquipmentCard, SelectedItem } from './EquipmentCard';
 import { getElementColor } from '@/lib/game/utils/colors';
 import { Dices } from 'lucide-react';
 
 interface GridItemCardProps {
   gridItem: GridItem;
-  gridSource: 'stash' | 'inventory';
+  gridSource: EquipSlotType | 'stash' | 'storage';
   gridIndex: number;
+  containerId?: string;
   doAction: (actionFn: (s: GameState) => void) => void;
   selectedItem: SelectedItem | null;
   setSelectedItem: (item: SelectedItem | null) => void;
@@ -19,6 +20,7 @@ export function GridItemCard({
   gridItem,
   gridSource,
   gridIndex,
+  containerId,
   doAction,
   selectedItem,
   setSelectedItem,
@@ -32,7 +34,7 @@ export function GridItemCard({
 
   if (gridItem.itemType === 'die') {
     const die = gridItem.item as Die;
-    const isSelected = selectedItem?.type === 'die' && selectedItem.source === gridSource && selectedItem.index === gridIndex;
+    const isSelected = selectedItem?.type === 'die' && selectedItem.source === gridSource && selectedItem.index === gridIndex && selectedItem.containerId === containerId;
     return (
       <div
         draggable
@@ -41,18 +43,19 @@ export function GridItemCard({
              type: 'grid_item',
              gridSource,
              gridIndex,
+             containerId,
              rotated: gridItem.rotated,
              isDie: true
           }));
         }}
         onDoubleClick={handleDoubleClick}
         onClick={(e) => {
-          if (selectedItem && (selectedItem.source !== gridSource || selectedItem.index !== gridIndex)) {
+          if (selectedItem && (selectedItem.source !== gridSource || selectedItem.index !== gridIndex || selectedItem.containerId !== containerId)) {
             // Allow click to bubble to cell click in GridContainer
             return;
           }
           e.stopPropagation();
-          setSelectedItem(isSelected ? null : { type: 'die', source: gridSource, index: gridIndex });
+          setSelectedItem(isSelected ? null : { type: 'die', source: gridSource, index: gridIndex, containerId });
         }}
         style={{
           width: '100%', height: '100%',
@@ -82,6 +85,7 @@ export function GridItemCard({
         item={gridItem.item as Equipment}
         source={gridSource}
         index={gridIndex}
+        containerId={containerId}
         isEquipped={false}
         doAction={doAction}
         selectedItem={selectedItem}
@@ -92,3 +96,4 @@ export function GridItemCard({
     </div>
   );
 }
+
