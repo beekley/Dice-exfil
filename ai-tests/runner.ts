@@ -10,21 +10,32 @@ const openaiClient = new OpenAI({
     baseURL: "http://100.69.226.6:1234/v1"
 });
 
-// Monkey patch the chat.completions.create to fix response_format for LM Studio
+const runTimestamp = Date.now();
+function getTPlus() { return ((Date.now() - runTimestamp) / 1000).toFixed(1) + "s"; }
+
+const debugLogPath = path.join(__dirname, "reports", `report-${runTimestamp}-debug.jsonl`);
+
+// Monkey patch the chat.completions.create to fix response_format for LM Studio and log traffic
 const originalCreate = openaiClient.chat.completions.create.bind(openaiClient.chat.completions);
 (openaiClient.chat.completions as any).create = async function(body: any, options: any) {
     if (body.response_format) {
         delete body.response_format;
     }
     if (Array.isArray(body.messages) && body.messages.length > 0) {
-        if (body.messages[0].content && typeof body.messages[0].content === 'string' && !body.messages[0].content.includes("JSON")) {
-            body.messages[0].content += "\n\nYOU MUST OUTPUT ONLY VALID JSON. Do not include markdown formatting like ```json.";
-        }
+        body.messages[0].content += "\n\nYOU MUST OUTPUT ONLY VALID JSON. Do not include markdown formatting like ```json.";
+        body.messages[0].content += "\nCRITICAL: DO NOT output any reasoning or explanations. Output the final JSON immediately.";
     }
-    return originalCreate(body, options);
+    
+    fs.appendFileSync(debugLogPath, JSON.stringify({ type: "request", body }) + "\n");
+    
+    const response = await originalCreate(body, options);
+    
+    fs.appendFileSync(debugLogPath, JSON.stringify({ type: "response", response }) + "\n");
+    
+    return response;
 };
 
-const MODEL_NAME = process.env.MODEL_NAME || "local-model"; 
+const MODEL_NAME = process.env.MODEL_NAME || "local-model";
 
 async function run() {
     console.log("Initializing Stagehand...");
@@ -52,6 +63,7 @@ async function run() {
 
     const stagehand = new Stagehand({
         env: "LOCAL",
+        logger: () => {}, // Suppress verbose internal logs
         ...llmClientOptions
     });
 
@@ -66,71 +78,115 @@ async function run() {
     console.log(`Loaded spec:\n${specContent}\n`);
 
     const gameUrl = "http://localhost:3000";
-    console.log(`Navigating to ${gameUrl}...`);
     
-    const page = stagehand.context ? stagehand.context.pages()[0] : (stagehand as any).page;
+    let page = stagehand.context ? stagehand.context.pages()[0] : (stagehand as any).page;
     if (page && page.goto) {
+        console.log(`Navigating to ${gameUrl}...`);
         await page.goto(gameUrl);
     } else {
         console.log("Could not find standard page.goto, relying on act() to navigate if possible");
     }
 
-    console.log("Executing actions via Stagehand loop...");
+    console.log("Executing actions via custom ReAct loop...");
     
-    let allSteps: any[] = [];
-    let loopError: any = null;
-    let completed = false;
+    let allStepsTaken: any[] = [];
+    let testSuccess = true;
+    let actError: any = null;
     
     try {
-        for (let i = 0; i < 15; i++) {
-            console.log(`--- Step ${i + 1} ---`);
-            const actResult = await (stagehand as any).act(`You are an automated game tester. Navigate to ${gameUrl} and follow these instructions carefully:\n${specContent}\n\nReview the current screen and determine the NEXT logical step to fulfill the instructions. Perform exactly ONE action. If there is a login or 'enter game' screen, click it to enter. If in the lobby, look for a 'Raid' or 'Combat' button and click it. If an enemy is present, look for an 'Attack' button and click it. \n\nIf the enemy is defeated and the final instruction is fulfilled, do not perform any action and return success.`);
-            
-            console.log(`Step ${i + 1} Action:`, actResult.actionDescription || (actResult.actions && actResult.actions[0] ? actResult.actions[0].description : "None"));
-            
-            if (actResult.actions && actResult.actions.length > 0) {
-                allSteps.push(...actResult.actions);
-            } else {
-                allSteps.push({ description: actResult.actionDescription || "Checked screen, no action needed." });
-            }
-            
-            // Check for completion criteria manually
-            const pageText = await page.evaluate(() => document.body.innerText);
-            
-            // Wait until the "Next Room" button appears, which means an enemy was defeated.
-            if (pageText.toLowerCase().includes("next room")) {
-                console.log("Completion condition met: Enemy is defeated or room is clear.");
-                completed = true;
-                break;
-            }
-            
-            // Artificial delay to allow for animations/state changes
-            await new Promise(r => setTimeout(r, 1000));
+        // Parse the numbered steps from the spec
+        const stepsMatch = specContent.split("Steps:");
+        if (stepsMatch.length < 2) {
+             throw new Error("Could not find 'Steps:' in the spec.md");
         }
+        
+        const stepsText = stepsMatch[1].trim();
+        const specSteps = stepsText.split("\n")
+                               .map(s => s.trim())
+                               .filter(s => s.match(/^\d+\./))
+                               .map(s => s.replace(/^\d+\.\s*/, ""));
+
+        // Navigate step is usually handled by page.goto, we can skip it if it's the first step, or let the agent verify it
+        
+        for (let i = 0; i < specSteps.length; i++) {
+            const step = specSteps[i];
+            console.log(`\n--- Executing Spec Step ${i+1}/${specSteps.length}: ${step} ---`);
+            
+            let stepComplete = false;
+            let attempts = 0;
+            const MAX_ATTEMPTS = 5;
+            
+            while (!stepComplete && attempts < MAX_ATTEMPTS) {
+                attempts++;
+                console.log(`  [T+${getTPlus()}] Attempt ${attempts}/${MAX_ATTEMPTS}...`);
+                
+                // 1. Act
+                const actResult = await (stagehand as any).act(step);
+                if (actResult && actResult.actions) {
+                    actResult.actions.forEach((a: any) => {
+                        const summary = `[T+${getTPlus()}] ${a.method} on "${a.description}"`;
+                        allStepsTaken.push(summary);
+                        console.log(`  -> [Action] ${summary}`);
+                    });
+                } else if (actResult && actResult.actionDescription) {
+                    const summary = `[T+${getTPlus()}] ${actResult.actionDescription}`;
+                    allStepsTaken.push(summary);
+                    console.log(`  -> [Action] ${summary}`);
+                } else {
+                    const summary = `[T+${getTPlus()}] Performed unknown action`;
+                    allStepsTaken.push(summary);
+                    console.log(`  -> [Action] ${summary}`);
+                }
+
+                // 2. Observe/Extract to check if the step condition is met
+                console.log(`  [T+${getTPlus()}] -> [Verify] Checking if step '${step}' is complete...`);
+                const verifySchema = z.object({
+                    isComplete: z.boolean().describe("Is the current step instruction fully satisfied based on the current screen state?"),
+                    reason: z.string().describe("What specifically are you looking for on the screen to verify this step? (e.g. 'Looking for the Encounters button', 'Checking if Enemy HP is 0')")
+                });
+                
+                const verifyResult: any = await (stagehand as any).extract(`Evaluate if the following step is complete based on the current UI state:\nStep: ${step}`, verifySchema);
+                
+                console.log(`  [T+${getTPlus()}] -> [Verify Result] ${verifyResult.reason}`);
+                
+                if (verifyResult.isComplete) {
+                    stepComplete = true;
+                    console.log(`  [T+${getTPlus()}] -> [Success] Step ${i+1} completed!`);
+                } else {
+                    console.log(`  [T+${getTPlus()}] -> [Retry] Step ${i+1} not complete yet.`);
+                }
+            }
+            
+            if (!stepComplete) {
+                console.log(`  [T+${getTPlus()}] Failed to complete step ${i+1} after ${MAX_ATTEMPTS} attempts.`);
+                allStepsTaken.push(`[T+${getTPlus()}] Failed to complete step ${i+1} after ${MAX_ATTEMPTS} attempts.`);
+            }
+        }
+
     } catch (e) {
-        console.error("Failed during agent loop:", e);
-        loopError = e;
+        console.error("Failed to execute agent actions:", e);
+        actError = e;
+        testSuccess = false;
     }
 
-    console.log("Gathering usability feedback...");
+    console.log(`\n[T+${getTPlus()}] Gathering usability feedback...`);
     let feedback = "";
     try {
          const schema = z.object({
-             functionalEvaluation: z.string().describe("Evaluate the ability to perform the actions described in the spec. Were they easy, clear, or did they fail? Do not comment on visual design or aesthetics."),
-             stepsTaken: z.array(z.string()).describe("List the steps taken during the test based on the execution context."),
+             functionalEvaluation: z.string().describe("Evaluate the overall functionality. Do not comment on visual design or aesthetics."),
              challengesAndMistakes: z.array(z.string()).describe("List any challenges or mistakes the AI made while attempting to perform the actions in the spec.")
          });
 
-         const agentSteps = JSON.stringify(allSteps.map(a => a.description || a.actionDescription || JSON.stringify(a)));
-         const agentStatus = loopError ? `Failed with error: ${loopError.toString()}` : `Completed with success flag: ${completed}`;
+         const actSteps = JSON.stringify(allStepsTaken);
+         const actStatus = testSuccess ? "Completed successfully" : `Failed. Error: ${actError || 'Step timeout'}`;
 
          const observation: any = await (stagehand as any).extract(
              `Analyze the test execution for functionality. DO NOT comment on any design or visual details.
              
-             Execution Status: ${agentStatus}
-             Steps captured by Agent: ${agentSteps}
+             Execution Status: ${actStatus}
+             Steps captured by Agent: ${actSteps}
              
-             What is your functional usability feedback? Were the actions in the spec achievable? Did the AI struggle or make mistakes? List the steps taken.`,
+             What is your functional usability feedback? Were the actions in the spec achievable? Did the AI struggle or make mistakes?`,
              schema
          );
          
@@ -140,20 +196,20 @@ async function run() {
 ${observation.functionalEvaluation}
 
 ## Steps Taken
-${(observation.stepsTaken || []).map((step: string) => `- ${step}`).join("\n")}
+${allStepsTaken.map((step: any, idx) => `- ${step}`).join("\n")}
 
 ## Challenges & Mistakes
 ${(observation.challengesAndMistakes || []).length > 0 ? (observation.challengesAndMistakes || []).map((challenge: string) => `- ${challenge}`).join("\n") : "None reported."}
 `;
-         console.log("Feedback gathered!");
+         console.log(`[T+${getTPlus()}] Feedback gathered!`);
     } catch (e) {
-        console.error("Failed to gather feedback:", e);
+        console.error(`[T+${getTPlus()}] Failed to gather feedback:`, e);
         feedback = `# Error\nFailed to gather feedback: ${e}`;
     }
 
-    const reportPath = path.join(__dirname, "reports", `report-${Date.now()}.md`);
+    const reportPath = path.join(__dirname, "reports", `report-${runTimestamp}.md`);
     fs.writeFileSync(reportPath, feedback);
-    console.log(`Report written to ${reportPath}`);
+    console.log(`[T+${getTPlus()}] Report written to ${reportPath}`);
 
     await stagehand.close();
 }
