@@ -7,3 +7,4 @@ tsconfig.tsbuildinfo
 *.log
 .env*
 !.env.example
+ai-tests/reports/
