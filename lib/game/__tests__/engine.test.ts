@@ -11,7 +11,6 @@ import {
   drinkPotion,
   slotDie,
   takeAllLoot,
-  moveAllToStash,
   extract,
   acknowledgeExtract,
   acknowledgeDeath,
@@ -161,6 +160,34 @@ describe('Game Engine - Slotting and Inventory', () => {
     expect((state.equippedShoulder?.storageGrid?.[0].item as Equipment).name).toBe('First Wand');
     expect((state.equippedShoulder?.storageGrid?.[1].item as Equipment).name).toBe('Second Wand');
   });
+
+  it('leaves loot in encounters sheet when player equipment storage is full', () => {
+    const state = createFreshState();
+    state.phase = 'RAID_ROOM_END';
+    if (state.equippedShoulder) {
+      state.equippedShoulder.storageGrid = [
+        { id: 'fill1', itemType: 'equipment', item: { id: 'f1', name: 'Fill 1', slots: [], rarity: 'Common', width: 2, height: 2 }, x: 0, y: 0, width: 2, height: 2 },
+        { id: 'fill2', itemType: 'equipment', item: { id: 'f2', name: 'Fill 2', slots: [], rarity: 'Common', width: 2, height: 2 }, x: 2, y: 0, width: 2, height: 2 },
+        { id: 'fill3', itemType: 'equipment', item: { id: 'f3', name: 'Fill 3', slots: [], rarity: 'Common', width: 2, height: 2 }, x: 0, y: 2, width: 2, height: 2 },
+        { id: 'fill4', itemType: 'equipment', item: { id: 'f4', name: 'Fill 4', slots: [], rarity: 'Common', width: 2, height: 2 }, x: 2, y: 2, width: 2, height: 2 },
+      ];
+    }
+    if (state.equippedChest) state.equippedChest.storageGrid = [
+      { id: 'fillc', itemType: 'equipment', item: { id: 'fc', name: 'Fill Chest', slots: [], rarity: 'Common', width: 2, height: 2 }, x: 0, y: 0, width: 2, height: 2 },
+    ];
+    if (state.equippedLegs) state.equippedLegs.storageGrid = [
+      { id: 'filll', itemType: 'equipment', item: { id: 'fl', name: 'Fill Legs', slots: [], rarity: 'Common', width: 3, height: 1 }, x: 0, y: 0, width: 3, height: 1 },
+    ];
+
+    state.pendingLootItems = [
+      { id: 'overflow_wand', name: 'Overflow Wand', slots: [], rarity: 'Common', width: 2, height: 2 },
+    ];
+
+    takeAllLoot(state);
+
+    expect(state.pendingLootGrid.length).toBe(1);
+    expect((state.pendingLootGrid[0].item as Equipment).name).toBe('Overflow Wand');
+  });
 });
 
 describe('Game Engine - Death Reset', () => {
@@ -174,7 +201,7 @@ describe('Game Engine - Death Reset', () => {
 
     expect(state.phase).toBe('STASH');
     expect(state.hp).toBe(state.maxHp);
-    expect(state.equippedHands?.name).toBe('Novice Staff');
-    expect(state.equippedShoulder?.name).toBe('Simple Shoulder Bag');
+    expect((state.equippedHands as Equipment | null)?.name).toBe('Novice Staff');
+    expect((state.equippedShoulder as Equipment | null)?.name).toBe('Simple Shoulder Bag');
   });
 });

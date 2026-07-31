@@ -1,10 +1,10 @@
 'use client';
 
 import { GameState } from '@/lib/game/types';
-import { takeAllLoot, takeLootItem } from '@/lib/game/engine';
-import { EquipmentCard, SelectedItem } from './EquipmentCard';
-import { getElementColor } from '@/lib/game/utils/colors';
-import { Dices } from 'lucide-react';
+import { takeAllLoot, moveGridItem, placeSelectedItemAt } from '@/lib/game/engine';
+import { SelectedItem } from './EquipmentCard';
+import { GridContainer } from './GridContainer';
+import { GridItemCard } from './GridItemCard';
 
 export interface EnemyPanelProps {
   state: GameState;
@@ -20,9 +20,94 @@ export function EnemyPanel({
   doAction,
 }: EnemyPanelProps) {
   const enemy = state.enemy;
+  const pendingGrid = state.pendingLootGrid || [];
   const hasLoot =
     state.phase === 'RAID_ROOM_END' &&
-    (state.pendingLootDice.length > 0 || state.pendingLootItems.length > 0);
+    (pendingGrid.length > 0 || state.pendingLootDice.length > 0 || state.pendingLootItems.length > 0);
+
+  const handleCellClick = (x: number, y: number) => {
+    if (selectedItem) {
+      let placedSuccess = false;
+      doAction((s) => {
+        placedSuccess = placeSelectedItemAt(s, selectedItem, 'pending', x, y);
+      });
+      if (placedSuccess) {
+        setSelectedItem(null);
+      } else {
+        const targetIndex = pendingGrid.findIndex((g) => {
+          const w = g.rotated ? g.height : g.width;
+          const h = g.rotated ? g.width : g.height;
+          return x >= g.x && x < g.x + w && y >= g.y && y < g.y + h;
+        });
+        if (targetIndex !== -1) {
+          const gItem = pendingGrid[targetIndex];
+          setSelectedItem({
+            type: gItem.itemType === 'die' ? 'die' : 'item',
+            source: 'pending',
+            containerId: 'pending',
+            index: targetIndex,
+          });
+        } else {
+          setSelectedItem(null);
+        }
+      }
+    } else {
+      const targetIndex = pendingGrid.findIndex((g) => {
+        const w = g.rotated ? g.height : g.width;
+        const h = g.rotated ? g.width : g.height;
+        return x >= g.x && x < g.x + w && y >= g.y && y < g.y + h;
+      });
+      if (targetIndex !== -1) {
+        const gItem = pendingGrid[targetIndex];
+        setSelectedItem({
+          type: gItem.itemType === 'die' ? 'die' : 'item',
+          source: 'pending',
+          containerId: 'pending',
+          index: targetIndex,
+        });
+      }
+    }
+  };
+
+  const handleDropItem = (x: number, y: number, dataStr: string) => {
+    try {
+      const data = JSON.parse(dataStr);
+      if (data.type === 'grid_item') {
+        const srcContainerId = data.gridSource === 'stash' ? 'stash' : data.containerId;
+        let newIndex = -1;
+        doAction((s) => {
+          moveGridItem(s, srcContainerId, data.gridIndex, 'pending', x, y, data.rotated);
+          newIndex = (s.pendingLootGrid || []).length - 1;
+        });
+        if (newIndex !== -1) {
+          setSelectedItem({
+            type: data.isDie ? 'die' : 'item',
+            source: 'pending',
+            containerId: 'pending',
+            index: newIndex,
+          });
+        }
+      } else if (data.source) {
+        let newIndex = -1;
+        doAction((s) => {
+          const placed = placeSelectedItemAt(s, data, 'pending', x, y);
+          if (placed) {
+            newIndex = (s.pendingLootGrid || []).length - 1;
+          }
+        });
+        if (newIndex !== -1) {
+          setSelectedItem({
+            type: data.type,
+            source: 'pending',
+            containerId: 'pending',
+            index: newIndex,
+          });
+        }
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  };
 
   return (
     <div
@@ -35,6 +120,11 @@ export function EnemyPanel({
         height: '100%',
         boxSizing: 'border-box',
         overflowY: 'auto',
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          setSelectedItem(null);
+        }
       }}
     >
       <div
@@ -118,10 +208,21 @@ export function EnemyPanel({
             marginTop: '12px',
             fontSize: '0.8rem',
             padding: '8px',
-            flex: 1,
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
           }}
         >
-          <div className="paper-label" style={{ marginBottom: '8px' }}>
+          <div
+            className="paper-label"
+            style={{
+              marginBottom: '8px',
+              width: '100%',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+            }}
+          >
             <span>[DISCOVERED LOOT]</span>
             <button
               onClick={() => doAction(takeAllLoot)}
@@ -130,59 +231,46 @@ export function EnemyPanel({
               Take All Loot
             </button>
           </div>
-          <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
-            {state.pendingLootItems.map((item, i) => (
-              <EquipmentCard
-                key={`loot-st-${i}`}
-                item={item}
-                source="pending"
-                index={i}
-                isEquipped={false}
+          <GridContainer
+            gridSize={state.pendingLootSize || { w: 4, h: 4 }}
+            items={pendingGrid}
+            cellSize={44}
+            onCellClick={handleCellClick}
+            onDropItem={handleDropItem}
+            renderItem={(item) => (
+              <GridItemCard
+                gridItem={item}
+                gridSource="pending"
+                gridIndex={pendingGrid.findIndex((i) => i.id === item.id)}
+                containerId="pending"
                 doAction={doAction}
-                onDoubleClick={() => doAction((s) => takeLootItem(s, i, 'item'))}
                 selectedItem={selectedItem}
                 setSelectedItem={setSelectedItem}
-              />
-            ))}
-            {state.pendingLootDice.map((die, idx) => {
-              const isSelected =
-                selectedItem?.type === 'die' &&
-                selectedItem.source === 'pending' &&
-                selectedItem.index === idx;
-              return (
-                <div
-                  key={`loot-die-${idx}`}
-                  draggable
-                  onDragStart={(e) =>
-                    e.dataTransfer.setData(
-                      'application/json',
-                      JSON.stringify({ type: 'die', source: 'pending', index: idx })
-                    )
+                onRotate={() => {
+                  const index = pendingGrid.findIndex((i) => i.id === item.id);
+                  if (index !== -1) {
+                    doAction((s) => {
+                      const iToMove = (s.pendingLootGrid || [])[index];
+                      if (iToMove) {
+                        moveGridItem(
+                          s,
+                          'pending',
+                          index,
+                          'pending',
+                          iToMove.x,
+                          iToMove.y,
+                          !iToMove.rotated
+                        );
+                      }
+                    });
                   }
-                  onDoubleClick={() => doAction((s) => takeLootItem(s, idx, 'die'))}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedItem(
-                      isSelected ? null : { type: 'die', source: 'pending', index: idx }
-                    );
-                  }}
-                  className={`paper-die-chip ${isSelected ? 'paper-die-chip-selected' : ''}`}
-                  style={{
-                    color:
-                      die.element === 'none' ? 'var(--paper-accent-gold)' : getElementColor(die.element),
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '2px',
-                  }}
-                >
-                  <Dices size={12} />
-                  <span>{die.type}</span>
-                </div>
-              );
-            })}
-          </div>
+                }}
+              />
+            )}
+          />
         </div>
       )}
     </div>
   );
 }
+

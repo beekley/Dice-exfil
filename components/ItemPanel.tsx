@@ -52,7 +52,14 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
         gridHeight = gItem.height;
       }
     } else if (selectedItem.source === 'pending') {
-      itemObj = state.pendingLootItems[selectedItem.index];
+      const gItem = (state.pendingLootGrid || [])[selectedItem.index];
+      if (gItem && gItem.itemType === 'equipment') {
+        itemObj = gItem.item as Equipment;
+        gridWidth = gItem.width;
+        gridHeight = gItem.height;
+      } else {
+        itemObj = state.pendingLootItems[selectedItem.index];
+      }
     }
   } else if (selectedItem.type === 'die') {
     isDie = true;
@@ -74,7 +81,14 @@ export function ItemPanel({ state, selectedItem }: ItemPanelProps) {
         gridHeight = gItem.height;
       }
     } else if (selectedItem.source === 'pending') {
-      itemObj = state.pendingLootDice[selectedItem.index];
+      const gItem = (state.pendingLootGrid || [])[selectedItem.index];
+      if (gItem && gItem.itemType === 'die') {
+        itemObj = gItem.item as Die;
+        gridWidth = gItem.width;
+        gridHeight = gItem.height;
+      } else {
+        itemObj = state.pendingLootDice[selectedItem.index];
+      }
     } else if (selectedItem.source === 'item_slot') {
       let parentEquipment: Equipment | null = null;
       if (['head', 'chest', 'hands', 'legs', 'shoulder'].includes(selectedItem.itemSource as string)) {

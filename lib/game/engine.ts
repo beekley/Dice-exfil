@@ -196,21 +196,118 @@ export function drinkPotion(state: GameState, healAmount: number) {
   }
 
   const oldHp = state.hp;
-  state.hp = Math.min(state.maxHp, state.hp + healAmount);
+  const healed = Math.min(state.maxHp - state.hp, healAmount);
+  state.hp += healed;
   for (const slot of item.slots) {
     slot.slotted = null;
   }
   
-  const healed = Math.min(state.maxHp - state.hp, healAmount);
-  state.hp += healed;
   state.playerHealAmount = healed > 0 ? healed : null;
   state.playerDamageTaken = null;
   addLog(state, `You drank the potion and healed for ${healed} HP!`);
 }
 
+export function updatePendingLootLists(state: GameState) {
+  if (!state.pendingLootGrid) {
+    state.pendingLootGrid = [];
+  }
+  state.pendingLootItems = state.pendingLootGrid
+    .filter((g) => g.itemType === 'equipment')
+    .map((g) => g.item as Equipment);
+  state.pendingLootDice = state.pendingLootGrid
+    .filter((g) => g.itemType === 'die')
+    .map((g) => g.item as Die);
+}
+
+export function syncPendingLoot(state: GameState) {
+  if (!state.pendingLootSize) {
+    state.pendingLootSize = { w: 4, h: 4 };
+  }
+  if (!state.pendingLootGrid) {
+    state.pendingLootGrid = [];
+  }
+
+  if (
+    state.pendingLootGrid.length === 0 &&
+    (state.pendingLootItems.length > 0 || state.pendingLootDice.length > 0)
+  ) {
+    for (const item of state.pendingLootItems) {
+      const w = item.width || 1;
+      const h = item.height || 1;
+      const space = findAvailableSpace(
+        state.pendingLootGrid,
+        w,
+        h,
+        state.pendingLootSize.w,
+        state.pendingLootSize.h
+      );
+      if (space) {
+        state.pendingLootGrid.push({
+          id: 'loot_item_' + Date.now() + '_' + Math.random().toString(36).substring(2),
+          itemType: 'equipment',
+          item,
+          x: space.x,
+          y: space.y,
+          width: w,
+          height: h,
+          rotated: space.rotated,
+        });
+      }
+    }
+
+    for (const die of state.pendingLootDice) {
+      const space = findAvailableSpace(
+        state.pendingLootGrid,
+        1,
+        1,
+        state.pendingLootSize.w,
+        state.pendingLootSize.h
+      );
+      if (space) {
+        state.pendingLootGrid.push({
+          id: 'loot_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
+          itemType: 'die',
+          item: die,
+          x: space.x,
+          y: space.y,
+          width: 1,
+          height: 1,
+          rotated: false,
+        });
+      }
+    }
+  }
+
+  updatePendingLootLists(state);
+}
+
+export function getAllAvailableEquipmentContainers(state: GameState): Equipment[] {
+  const result: Equipment[] = [];
+  const addContainer = (eq: Equipment | null) => {
+    if (!eq) return;
+    if (eq.storageGrid && eq.storageSize) {
+      result.push(eq);
+      for (const gItem of eq.storageGrid) {
+        if (gItem.itemType === 'equipment') {
+          addContainer(gItem.item as Equipment);
+        }
+      }
+    }
+  };
+
+  const slots: EquipSlotType[] = ['shoulder', 'chest', 'legs', 'head', 'hands'];
+  for (const slot of slots) {
+    const eq = getEquippedSlotItem(state, slot);
+    addContainer(eq);
+  }
+  return result;
+}
+
 export function generateLoot(state: GameState) {
   const rand = Math.random();
   
+  state.pendingLootGrid = [];
+  state.pendingLootSize = { w: 4, h: 4 };
   state.pendingLootDice = [];
   state.pendingLootItems = [];
 
@@ -218,7 +315,25 @@ export function generateLoot(state: GameState) {
   for (let i = 0; i < count; i++) {
     const diceData = getWeightedRandom(DICE_DATA);
     const newDie: Die = { type: diceData.type, element: generateRandomElement() };
-    state.pendingLootDice.push(newDie);
+    const space = findAvailableSpace(
+      state.pendingLootGrid,
+      1,
+      1,
+      state.pendingLootSize.w,
+      state.pendingLootSize.h
+    );
+    if (space) {
+      state.pendingLootGrid.push({
+        id: 'loot_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
+        itemType: 'die',
+        item: newDie,
+        x: space.x,
+        y: space.y,
+        width: 1,
+        height: 1,
+        rotated: false,
+      });
+    }
     const elementStr = newDie.element !== 'none' ? ` (${newDie.element})` : '';
     addLog(state, `Loot dropped: 1x ${newDie.type}${elementStr}`);
   }
@@ -234,9 +349,29 @@ export function generateLoot(state: GameState) {
        width: itemTemplate.width,
        height: itemTemplate.height
     };
-    state.pendingLootItems.push(newEquipment);
+    const space = findAvailableSpace(
+      state.pendingLootGrid,
+      newEquipment.width,
+      newEquipment.height,
+      state.pendingLootSize.w,
+      state.pendingLootSize.h
+    );
+    if (space) {
+      state.pendingLootGrid.push({
+        id: 'loot_item_' + Date.now() + '_' + Math.random().toString(36).substring(2),
+        itemType: 'equipment',
+        item: newEquipment,
+        x: space.x,
+        y: space.y,
+        width: newEquipment.width,
+        height: newEquipment.height,
+        rotated: space.rotated,
+      });
+    }
     addLog(state, `Loot dropped: [${newEquipment.rarity}] ${newEquipment.name}`);
   }
+
+  updatePendingLootLists(state);
 }
 
 export function slotDie(
@@ -260,7 +395,10 @@ export function slotDie(
       const eq = findEquipmentById(state, cid);
       if (eq && eq.storageGrid) return eq.storageGrid[idx]?.item as Equipment;
     }
-    if (src === 'pending') return state.pendingLootItems[idx];
+    if (src === 'pending') {
+      syncPendingLoot(state);
+      return state.pendingLootGrid[idx]?.item as Equipment;
+    }
     return null;
   };
 
@@ -304,7 +442,9 @@ export function slotDie(
   let sourceGrid: GridItem[] | null = null;
   
   if (source === 'pending') {
-    die = state.pendingLootDice[dieIndex];
+    syncPendingLoot(state);
+    sourceGrid = state.pendingLootGrid;
+    die = sourceGrid[dieIndex]?.item as Die;
   } else if (source === 'stash') {
     sourceGrid = state.stashGrid;
     die = sourceGrid[dieIndex]?.item as Die;
@@ -325,15 +465,11 @@ export function slotDie(
   
   const oldSlotted = targetSlot.slotted;
   if (oldSlotted) {
-    if (source === 'pending') {
-      state.pendingLootDice[dieIndex] = oldSlotted;
-    } else if (sourceGrid) {
+    if (sourceGrid) {
       sourceGrid[dieIndex].item = oldSlotted;
     }
   } else {
-    if (source === 'pending') {
-      state.pendingLootDice.splice(dieIndex, 1);
-    } else if (sourceGrid) {
+    if (sourceGrid) {
       sourceGrid.splice(dieIndex, 1);
     }
   }
@@ -343,6 +479,10 @@ export function slotDie(
     addLog(state, `Swapped ${die.type} with ${oldSlotted.type}.`);
   } else {
     addLog(state, `You slotted a ${die.type} into your ${targetEquipment.name}.`);
+  }
+
+  if (source === 'pending') {
+    updatePendingLootLists(state);
   }
 }
 
@@ -357,7 +497,10 @@ export function moveGridItem(
 ) {
   let sourceGrid: GridItem[] | null = null;
   if (source === 'stash') sourceGrid = state.stashGrid;
-  else {
+  else if (source === 'pending') {
+    syncPendingLoot(state);
+    sourceGrid = state.pendingLootGrid;
+  } else {
     const eq = findEquipmentById(state, source);
     if (eq && eq.storageGrid) sourceGrid = eq.storageGrid;
   }
@@ -367,6 +510,10 @@ export function moveGridItem(
   if (target === 'stash') {
     targetGrid = state.stashGrid;
     targetSize = state.stashSize;
+  } else if (target === 'pending') {
+    syncPendingLoot(state);
+    targetGrid = state.pendingLootGrid;
+    targetSize = state.pendingLootSize;
   } else {
     const eq = findEquipmentById(state, target);
     if (eq && eq.storageGrid && eq.storageSize) {
@@ -393,85 +540,87 @@ export function moveGridItem(
     return; // overlap
   }
 
-
-
   // Move
   sourceGrid.splice(sourceIndex, 1);
   itemToMove.x = targetX;
   itemToMove.y = targetY;
   itemToMove.rotated = rotated;
   targetGrid.push(itemToMove);
+
+  if (source === 'pending' || target === 'pending') {
+    updatePendingLootLists(state);
+  }
 }
 
 export function takeAllLoot(state: GameState) {
   if (state.phase !== 'RAID_ROOM_END') return;
   
-  // Try to put everything in stash for now (simplification)
-  const targetGrid = state.stashGrid;
-  const targetSize = state.stashSize;
+  syncPendingLoot(state);
 
-  // Loot items
-  for (let i = state.pendingLootItems.length - 1; i >= 0; i--) {
-     const st = state.pendingLootItems[i];
-     const itemW = st.width || 1;
-     const itemH = st.height || 1;
+  const containers = getAllAvailableEquipmentContainers(state);
 
-     const space = findAvailableSpace(targetGrid, itemW, itemH, targetSize.w, targetSize.h);
-     if (!space) {
-        addLog(state, `No grid space for ${st.name}!`);
-        continue;
+  for (let i = 0; i < state.pendingLootGrid.length; i++) {
+     const gridItem = state.pendingLootGrid[i];
+     const w = gridItem.width;
+     const h = gridItem.height;
+
+     let placed = false;
+     for (const container of containers) {
+       if (!container.storageGrid || !container.storageSize) continue;
+       const space = findAvailableSpace(
+         container.storageGrid,
+         w,
+         h,
+         container.storageSize.w,
+         container.storageSize.h,
+         gridItem.rotated
+       );
+       if (space) {
+         state.pendingLootGrid.splice(i, 1);
+         i--;
+
+         container.storageGrid.push({
+           id: gridItem.id,
+           itemType: gridItem.itemType,
+           item: gridItem.item,
+           x: space.x,
+           y: space.y,
+           width: w,
+           height: h,
+           rotated: space.rotated
+         });
+
+         const name = gridItem.itemType === 'equipment' ? (gridItem.item as Equipment).name : `${(gridItem.item as Die).type} die`;
+         addLog(state, `You picked up ${name}.`);
+         placed = true;
+         break;
+       }
      }
 
-     state.pendingLootItems.splice(i, 1);
-     targetGrid.push({
-       id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2),
-       itemType: 'equipment',
-       item: st,
-       x: space.x,
-       y: space.y,
-       width: itemW,
-       height: itemH,
-       rotated: space.rotated
-     });
-     addLog(state, `You picked up ${st.name}.`);
-  }
-  
-  // Loot dice
-  for (let i = state.pendingLootDice.length - 1; i >= 0; i--) {
-     const die = state.pendingLootDice[i];
-     const space = findAvailableSpace(targetGrid, 1, 1, targetSize.w, targetSize.h);
-     if (!space) {
-        addLog(state, `No grid space for ${die.type} die!`);
-        continue;
+     if (!placed) {
+        const name = gridItem.itemType === 'equipment' ? (gridItem.item as Equipment).name : `${(gridItem.item as Die).type} die`;
+        addLog(state, `No space in equipment for ${name}!`);
      }
-     state.pendingLootDice.splice(i, 1);
-     targetGrid.push({
-       id: 'inv_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
-       itemType: 'die',
-       item: die,
-       x: space.x,
-       y: space.y,
-       width: 1,
-       height: 1,
-       rotated: false
-     });
-     addLog(state, `You picked up a ${die.type} die.`);
   }
+
+  updatePendingLootLists(state);
 }
 
-
-
-
-
-export function takeLootItem(state: GameState, itemIndex: number, type: 'item' | 'die', containerId: string = 'stash') {
+export function takeLootItem(state: GameState, itemIndex: number, type: 'item' | 'die', containerId?: string) {
   if (state.phase !== 'RAID_ROOM_END') return;
+
+  syncPendingLoot(state);
+
+  const gItem = state.pendingLootGrid[itemIndex];
+  if (!gItem) return;
+
+  const w = gItem.width;
+  const h = gItem.height;
 
   let targetGrid: GridItem[] | null = null;
   let targetSize: { w: number, h: number } | null = null;
-  if (containerId === 'stash') {
-    targetGrid = state.stashGrid;
-    targetSize = state.stashSize;
-  } else {
+
+  if (containerId && containerId !== 'stash' && containerId !== 'pending') {
     const eq = findEquipmentById(state, containerId);
     if (eq && eq.storageGrid && eq.storageSize) {
       targetGrid = eq.storageGrid;
@@ -479,51 +628,40 @@ export function takeLootItem(state: GameState, itemIndex: number, type: 'item' |
     }
   }
 
-  if (!targetGrid || !targetSize) return;
-
-  if (type === 'item') {
-     const st = state.pendingLootItems[itemIndex];
-     if (!st) return;
-     const itemW = st.width || 1;
-     const itemH = st.height || 1;
-     const space = findAvailableSpace(targetGrid, itemW, itemH, targetSize.w, targetSize.h);
-     if (!space) {
-       addLog(state, 'Target grid is full!');
-       return;
-     }
-     state.pendingLootItems.splice(itemIndex, 1);
-     targetGrid.push({
-       id: 'inv_' + Date.now() + '_' + Math.random().toString(36).substring(2),
-       itemType: 'equipment',
-       item: st,
-       x: space.x,
-       y: space.y,
-       width: itemW,
-       height: itemH,
-       rotated: space.rotated
-     });
-     addLog(state, `You picked up ${st.name}.`);
-  } else {
-     const die = state.pendingLootDice[itemIndex];
-     if (!die) return;
-     const space = findAvailableSpace(targetGrid, 1, 1, targetSize.w, targetSize.h);
-     if (!space) {
-       addLog(state, 'Target grid is full!');
-       return;
-     }
-     state.pendingLootDice.splice(itemIndex, 1);
-     targetGrid.push({
-       id: 'inv_die_' + Date.now() + '_' + Math.random().toString(36).substring(2),
-       itemType: 'die',
-       item: die,
-       x: space.x,
-       y: space.y,
-       width: 1,
-       height: 1,
-       rotated: false
-     });
-     addLog(state, `You picked up a ${die.type} die.`);
+  if (!targetGrid || !targetSize) {
+    const containers = getAllAvailableEquipmentContainers(state);
+    for (const container of containers) {
+      if (!container.storageGrid || !container.storageSize) continue;
+      const space = findAvailableSpace(container.storageGrid, w, h, container.storageSize.w, container.storageSize.h, gItem.rotated);
+      if (space) {
+        targetGrid = container.storageGrid;
+        targetSize = container.storageSize;
+        break;
+      }
+    }
   }
+
+  if (!targetGrid || !targetSize) {
+    addLog(state, 'Target grid is full!');
+    return;
+  }
+
+  const space = findAvailableSpace(targetGrid, w, h, targetSize.w, targetSize.h, gItem.rotated);
+  if (!space) {
+    addLog(state, 'Target grid is full!');
+    return;
+  }
+
+  state.pendingLootGrid.splice(itemIndex, 1);
+  gItem.x = space.x;
+  gItem.y = space.y;
+  gItem.rotated = space.rotated;
+  targetGrid.push(gItem);
+
+  const name = gItem.itemType === 'equipment' ? (gItem.item as Equipment).name : `${(gItem.item as Die).type} die`;
+  addLog(state, `You picked up ${name}.`);
+
+  updatePendingLootLists(state);
 }
 
 export function extract(state: GameState) {
@@ -566,6 +704,7 @@ export function nextRoom(state: GameState) {
   state.playerDamageTaken = null;
   state.playerHealAmount = null;
   state.enemyDamageTaken = null;
+  state.pendingLootGrid = [];
   state.pendingLootItems = [];
   state.pendingLootDice = [];
   state.logs = [];
@@ -601,6 +740,34 @@ export function acknowledgeExtract(state: GameState) {
 }
 
 function ensureNoviceEquipment(state: GameState) {
+  if (!state.equippedHands) {
+    state.equippedHands = {
+      id: 'item_novice_' + Date.now(),
+      slotType: 'hands',
+      itemType: 'weapon',
+      name: 'Novice Staff',
+      slots: [{ type: 'd6', slotted: { type: 'd6', element: 'none' } }],
+      rarity: 'Common',
+      width: 1,
+      height: 3,
+    };
+  }
+
+  if (!state.equippedShoulder) {
+    state.equippedShoulder = {
+      id: 'shoulder_bag_' + Date.now(),
+      slotType: 'shoulder',
+      itemType: 'bag',
+      name: 'Simple Shoulder Bag',
+      slots: [],
+      rarity: 'Common',
+      width: 2,
+      height: 2,
+      storageGrid: [],
+      storageSize: { w: 4, h: 4 },
+    };
+  }
+
   const allItems = [
     state.equippedHands,
     state.equippedChest,
@@ -663,6 +830,11 @@ export function placeSelectedItemAt(
     targetGrid = state.stashGrid;
     targetSize = state.stashSize;
     targetGridName = 'stash';
+  } else if (targetContainerId === 'pending') {
+    syncPendingLoot(state);
+    targetGrid = state.pendingLootGrid;
+    targetSize = state.pendingLootSize;
+    targetGridName = 'Encounter Loot';
   } else {
     const eq = findEquipmentById(state, targetContainerId);
     if (eq && eq.storageGrid && eq.storageSize) {
@@ -707,6 +879,10 @@ export function placeSelectedItemAt(
     gItem.x = targetX;
     gItem.y = targetY;
     targetGrid.push(gItem);
+
+    if (targetContainerId === 'pending') {
+      updatePendingLootLists(state);
+    }
     return true;
   }
 
@@ -742,66 +918,41 @@ export function placeSelectedItemAt(
       rotated: false,
     });
     addLog(state, `Moved ${item.name} to ${targetGridName}.`);
+
+    if (targetContainerId === 'pending') {
+      updatePendingLootLists(state);
+    }
     return true;
   }
 
   // Case 3: Pending loot
   if (selectedItem.source === 'pending') {
-    if (selectedItem.type === 'item') {
-      const item = state.pendingLootItems[selectedItem.index];
-      if (!item) return false;
-
-      const w = item.width || 1;
-      const h = item.height || 1;
+    syncPendingLoot(state);
+    const sourceGrid = state.pendingLootGrid;
+    const gItem = sourceGrid ? sourceGrid[selectedItem.index] : null;
+    if (gItem) {
+      const w = gItem.rotated ? gItem.height : gItem.width;
+      const h = gItem.rotated ? gItem.width : gItem.height;
 
       if (targetX < 0 || targetY < 0 || targetX + w > targetSize.w || targetY + h > targetSize.h) {
         addLog(state, 'Item does not fit in those grid bounds.');
         return false;
       }
 
-      if (checkOverlap(targetX, targetY, w, h, targetGrid)) {
+      if (checkOverlap(targetX, targetY, w, h, targetGrid, gItem.id)) {
         addLog(state, 'Target grid space is occupied.');
         return false;
       }
 
-      state.pendingLootItems.splice(selectedItem.index, 1);
-      targetGrid.push({
-        id: 'grid_pending_' + Date.now() + Math.random(),
-        itemType: 'equipment',
-        item,
-        x: targetX,
-        y: targetY,
-        width: w,
-        height: h,
-        rotated: false,
-      });
-      addLog(state, `Picked up ${item.name}.`);
-      return true;
-    } else {
-      const die = state.pendingLootDice[selectedItem.index];
-      if (!die) return false;
-
-      if (targetX < 0 || targetY < 0 || targetX + 1 > targetSize.w || targetY + 1 > targetSize.h) {
-        return false;
-      }
-
-      if (checkOverlap(targetX, targetY, 1, 1, targetGrid)) {
-        addLog(state, 'Target grid space is occupied.');
-        return false;
-      }
-
-      state.pendingLootDice.splice(selectedItem.index, 1);
-      targetGrid.push({
-        id: 'grid_die_' + Date.now() + Math.random(),
-        itemType: 'die',
-        item: die,
-        x: targetX,
-        y: targetY,
-        width: 1,
-        height: 1,
-        rotated: false,
-      });
-      addLog(state, `Put ${die.type} die in ${targetGridName}.`);
+      sourceGrid.splice(selectedItem.index, 1);
+      gItem.x = targetX;
+      gItem.y = targetY;
+      targetGrid.push(gItem);
+      addLog(
+        state,
+        `Moved ${gItem.itemType === 'equipment' ? (gItem.item as Equipment).name : (gItem.item as Die).type + ' die'} to ${targetGridName}.`
+      );
+      updatePendingLootLists(state);
       return true;
     }
   }
@@ -833,6 +984,10 @@ export function placeSelectedItemAt(
       rotated: false,
     });
     addLog(state, `Unslotted ${die.type} die into ${targetGridName}.`);
+
+    if (targetContainerId === 'pending') {
+      updatePendingLootLists(state);
+    }
     return true;
   }
 
@@ -856,6 +1011,10 @@ export function getSelectedItemObj(
 ): Equipment | Die | null {
   if (!selectedItem) return null;
   if (selectedItem.source === 'pending') {
+    syncPendingLoot(state);
+    if (state.pendingLootGrid && state.pendingLootGrid[selectedItem.index]) {
+      return state.pendingLootGrid[selectedItem.index].item;
+    }
     if (selectedItem.type === 'item') return state.pendingLootItems[selectedItem.index];
     if (selectedItem.type === 'die') return state.pendingLootDice[selectedItem.index];
   }

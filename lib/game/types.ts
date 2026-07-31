@@ -85,6 +85,8 @@ export interface GameState {
     items: Equipment[];
   } | null;
   
+  pendingLootGrid: GridItem[];
+  pendingLootSize: { w: number; h: number };
   pendingLootItems: Equipment[];
   pendingLootDice: Die[]; // Dice dropped by enemy in current room
 
@@ -153,6 +155,8 @@ export const INITIAL_STATE: GameState = {
   },
   stashGrid: [],
   stashSize: { w: 10, h: 10 },
+  pendingLootGrid: [],
+  pendingLootSize: { w: 4, h: 4 },
   roomNum: 0,
   enemy: null,
   enemiesDefeated: [],
@@ -161,5 +165,6 @@ export const INITIAL_STATE: GameState = {
   pendingLootDice: [],
   logs: ['Welcome to the Stash. Prepare for the raid.']
 };
+
 
 

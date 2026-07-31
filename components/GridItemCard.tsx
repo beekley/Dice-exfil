@@ -7,7 +7,7 @@ import { Dices } from 'lucide-react';
 
 interface GridItemCardProps {
   gridItem: GridItem;
-  gridSource: EquipSlotType | 'stash' | 'storage';
+  gridSource: EquipSlotType | 'stash' | 'storage' | 'pending';
   gridIndex: number;
   containerId?: string;
   doAction: (actionFn: (s: GameState) => void) => void;
